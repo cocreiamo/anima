@@ -1,0 +1,17 @@
+load("//shared/bazel:component.bzl", "component")
+load("//shared/bazel:sysml.bzl", "model_check", "model_export")
+
+component(deps = ["//shared"])
+
+model_check(
+    first = [
+        "//shared:requirements/traceability.sysml",
+        "requirements/anima.sysml",
+    ],
+    srcs = glob(["requirements/**/*.sysml"]),
+)
+
+model_export(
+    name = "model_export",
+    srcs = ["//shared:requirements/traceability.sysml"] + glob(["requirements/**/*.sysml"]),
+)

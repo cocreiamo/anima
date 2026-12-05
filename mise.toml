@@ -1,0 +1,44 @@
+# Single entry point for the maintainer and CI: `mise run check`. Tool versions come from the root mise.toml.
+
+[settings]
+lockfile = true
+
+[env]
+UV_PYTHON_PREFERENCE = "only-system"
+PYTHONPYCACHEPREFIX = "{{config_root}}/.cache/pycache"
+# OMG SysML v2 Pilot Implementation, the validator of requirements/.
+SYSML_PILOT_RELEASE = "2026-09.1"
+SYSML_PILOT_VERSION = "0.63.1"
+SYSML_PILOT_SHA256 = "2ab938037b8d3a02a3518019b6e81b356a994f4a5214727bfedcfd64bad25415"
+
+[tasks."model:check"]
+description = "Validate the SysML v2 requirements model"
+run = "bazelisk test //anima:model_check"
+
+[tasks."requirements:trace"]
+description = "Check the backward trace of the requirements: a source each, the requirement each verification names, the attributes each carries"
+run = 'bazelisk run --run_under="cd $PWD &&" //shared:trace_tool -- --root {{config_root}} --model requirements --require-attributes'
+dir = "{{config_root}}"
+
+[tasks."requirements:language"]
+description = "Check the language of the requirements: no vague term, no escape clause, one shall"
+run = 'bazelisk run --run_under="cd $PWD &&" //shared:language_tool -- --root {{config_root}} --model requirements'
+dir = "{{config_root}}"
+
+[tasks."requirements:view"]
+description = "Render the requirements as one Markdown view in .cache/views/ (never committed)"
+run = 'bazelisk run --run_under="cd $PWD &&" //shared:view_tool -- --root {{config_root}} --model requirements'
+dir = "{{config_root}}"
+
+[tasks."naming:check"]
+description = "Check that every name belongs to its class and matches its formula (the organization's standard)"
+run = 'bazelisk run --run_under="cd $PWD &&" //shared:naming_check -- --root {{config_root}}'
+
+[tasks.check]
+description = "Run every check"
+depends = [
+  "model:check",
+  "requirements:trace",
+  "requirements:language",
+  "naming:check",
+]

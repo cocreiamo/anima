@@ -1,0 +1,8 @@
+version = 1
+
+# The core is open source. ee/ is added here with its own licence when its text is in LICENSES/.
+[[annotations]]
+path = "**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Cocreiamo di Bilotta Francesco"
+SPDX-License-Identifier = "AGPL-3.0-or-later"

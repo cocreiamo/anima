@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Print the directory of the SysML v2 pilot, fetched by the shared task"
+# The shared export and check tasks call this path under the root of the folder that runs them.
+# The pilot is kept in shared/.cache/, which the monorepo ignores.
+set -euo pipefail
+
+MISE_PROJECT_ROOT="$SHARED" exec "$SHARED/mise-tasks/model/fetch" "$@"

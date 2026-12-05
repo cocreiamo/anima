@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+#MISE description="Assemble the trace library and the model in .cache/model/<hash>, the one directory the shared export and trace read, and print its path"
+# The directory is named by the content of the files, written once and moved into place in one
+# step, so two tasks that run in parallel never read a directory the other is writing.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+hash="$(cat "$SHARED/requirements/traceability.sysml" \
+    <(cd "$root/requirements" && find . -type f -name '*.sysml' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) \
+    | sha256sum | cut -c1-16)"
+target="$root/.cache/model/$hash"
+if [ ! -d "$target" ]; then
+    mkdir -p "$root/.cache/model"
+    work="$(mktemp -d "$root/.cache/model/work.XXXXXX")"
+    cp "$SHARED/requirements/traceability.sysml" "$work/"
+    (cd "$root/requirements" && find . -type f -name '*.sysml' -print0 | tar --null -T - -cf -) | tar -xf - -C "$work"
+    mv -T "$work" "$target" 2>/dev/null || rm -rf "$work"
+fi
+echo "$target"

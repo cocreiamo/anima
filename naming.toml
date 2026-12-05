@@ -1,0 +1,9 @@
+# This repository's part of the organization's register of names
+# (shared/naming.toml, shared/skills/naming/SKILL.md). Of a class of the organization
+# it may only state how many names of a form no longer accepted it still has.
+
+[test]
+legacy_max = 0
+
+[test-companion]
+legacy_max = 0
