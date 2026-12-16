@@ -1,0 +1,46 @@
+@import 'tailwindcss/base';
+@import 'tailwindcss/components';
+@import 'tailwindcss/utilities';
+
+@layer base {
+  :root {
+    --top-nav-height: 3rem;
+    --layout-pt: 0px;
+    --banner-height: 0px;
+    --bottom-nav-height: 4rem;
+    --scroll-inset-top: 0px;
+    --scroll-inset-bottom: calc(
+      var(--bottom-nav-height) + var(--banner-height)
+    );
+  }
+
+  @media (min-width: 768px) {
+    :root {
+      --bottom-nav-height: 0px;
+      --scroll-inset-top: calc(var(--top-nav-height) + var(--banner-height));
+      --scroll-inset-bottom: 0px;
+    }
+  }
+
+  *,
+  html,
+  body {
+    @apply box-border;
+  }
+
+  body {
+    @apply body-normal relative overscroll-none bg-background-primary text-primary antialiased;
+  }
+
+  body[data-theme='light'] {
+    color-scheme: light;
+  }
+
+  body[data-theme='dark'] {
+    color-scheme: dark;
+  }
+
+  input[type='search']::-webkit-search-cancel-button {
+    @apply hidden;
+  }
+}

@@ -1,0 +1,36 @@
+name: Server Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, 'codefreeze-*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+      - name: Checkout and setup Node
+        uses: ./.github/actions/setup-node
+      - name: Build UI
+        run: pnpm build:server
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+          cache: true
+          check-latest: true
+      - name: build
+        working-directory: server
+        run: make build
+
+      - name: test
+        working-directory: server
+        run: make test

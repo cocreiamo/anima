@@ -1,0 +1,298 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { superForm } from 'sveltekit-superforms';
+  import { zodClient } from 'sveltekit-superforms/adapters';
+
+  import Alert from '$lib/holocene/alert.svelte';
+  import Button from '$lib/holocene/button.svelte';
+  import Card from '$lib/holocene/card.svelte';
+  import Input from '$lib/holocene/input/input.svelte';
+  import { translate } from '$lib/i18n/translate';
+
+  import {
+    type ComputeProviderTemplateMap,
+    type ComputeProviderValue,
+    hasOwnSection,
+  } from './compute-providers';
+  import type { ComputeSection } from './fields/types';
+  import { revealFirstProblem } from './motion';
+  import {
+    type ComputeRegion,
+    lambdaArnPlaceholderFor,
+    regionServerErrors,
+  } from './multi-region';
+  import {
+    type ComputeFieldErrors,
+    type ComputeProviderOption,
+    type CreateDeploymentFormData,
+    createDeploymentSchema,
+    defaultScaleDownStabilization,
+    multiRegionCreateDeploymentSchema,
+    type RegionComputeValues,
+    savesRegionGroups,
+    validateRegionValues,
+  } from './shared';
+
+  import ComputeFields from './compute-fields.svelte';
+  import ComputeProviderPerRegion from './compute-provider-per-region.svelte';
+  import ComputeProviderPicker from './compute-provider-picker.svelte';
+  import SingleRegionCompute from './single-region-compute.svelte';
+
+  interface SubmitFieldErrors {
+    lambdaArn?: string[];
+    agentCoreEndpointArn?: string[];
+    iamRoleArn?: string[];
+  }
+
+  interface Props {
+    onSubmit: (
+      data: CreateDeploymentFormData,
+      regions?: RegionComputeValues[],
+    ) => Promise<SubmitFieldErrors | void>;
+    onSuccess: () => void;
+    cancelHref: string;
+    templates?: ComputeProviderTemplateMap;
+    computeProviders?: readonly ComputeProviderOption[];
+    /** The provider the form starts on. The page decides it, once. */
+    initialProvider: ComputeProviderValue;
+    gcpRegions?: string[];
+    /** Credential components supplied by the consumer, keyed by provider. */
+    credentials?: Partial<Record<ComputeProviderValue, ComputeSection>>;
+    /**
+     * Regions this namespace runs in. When more than one is provided (a highly
+     * available namespace), the form collects a compute provider per region.
+     */
+    regions?: readonly ComputeRegion[];
+    /** Namespace name, shown in the multi-region heading. */
+    namespace?: string;
+  }
+
+  let {
+    onSubmit,
+    onSuccess,
+    cancelHref,
+    templates,
+    computeProviders,
+    initialProvider,
+    gcpRegions,
+    credentials,
+    regions,
+    namespace = '',
+  }: Props = $props();
+
+  let error = $state<string | undefined>();
+
+  /** High availability is offered when the Namespace has a replica. */
+  const offersHighAvailability = $derived(
+    !!regions?.some(({ role }) => role === 'replica'),
+  );
+
+  let regionValues = $state<RegionComputeValues[]>([]);
+  let regionErrors = $state<Record<string, ComputeFieldErrors>>({});
+
+  /** A server error that names a region shows in that region's block. */
+  const errorsByRegion = $derived(regionServerErrors(error, regions));
+
+  let formRoot = $state<HTMLElement>();
+
+  // A server error can land in a region card far above the submit button.
+  $effect(() => {
+    if (error) untrack(() => revealFirstProblem(formRoot));
+  });
+  const errorInRegion = $derived(Object.keys(errorsByRegion).length > 0);
+
+  const superform = superForm(
+    {
+      name: '',
+      buildId: crypto.randomUUID() as string,
+      provider: untrack(() => initialProvider),
+      lambdaArn: '',
+      agentCoreEndpointArn: '',
+      iamRoleArn: '',
+      roleExternalId: '',
+      gcpProject: '',
+      gcpRegion: '',
+      gcpWorkerPool: '',
+      gcpServiceAccount: '',
+      modalAppName: '',
+      modalFunctionName: '',
+      modalEnvironment: '',
+      modalWorkspaceId: '',
+      modalAppVersion: '',
+      minReplicas: 0,
+      maxReplicas: 30,
+      initialReplicas: 0,
+      utilizationTarget: 0.8,
+      scaleDownStabilization: defaultScaleDownStabilization,
+      scaleUpCooloffMs: undefined as number | undefined,
+      scaleUpBacklogThreshold: undefined as number | undefined,
+      maxWorkerLifetimeMs: undefined as number | undefined,
+      metricsPollIntervalMs: undefined as number | undefined,
+    },
+    {
+      SPA: true,
+      validators: zodClient(
+        untrack(() => offersHighAvailability)
+          ? multiRegionCreateDeploymentSchema
+          : createDeploymentSchema,
+      ),
+      resetForm: false,
+      dataType: 'json',
+      onUpdate: async ({ form }) => {
+        if (!form.valid) return;
+        error = undefined;
+        if (offersHighAvailability) {
+          regionErrors = validateRegionValues(regionValues);
+          if (Object.keys(regionErrors).length) {
+            revealFirstProblem(formRoot);
+            return;
+          }
+        }
+        try {
+          // Without high availability the one region saves what a
+          // single-region Version saves.
+          const replicated =
+            offersHighAvailability && savesRegionGroups(regionValues);
+          const fieldErrors = await onSubmit(
+            offersHighAvailability && !replicated
+              ? { ...form.data, ...regionValues[0]?.values }
+              : form.data,
+            replicated ? regionValues : undefined,
+          );
+          if (fieldErrors) {
+            if (fieldErrors.lambdaArn)
+              form.errors.lambdaArn = fieldErrors.lambdaArn;
+            if (fieldErrors.agentCoreEndpointArn)
+              form.errors.agentCoreEndpointArn =
+                fieldErrors.agentCoreEndpointArn;
+            if (fieldErrors.iamRoleArn)
+              form.errors.iamRoleArn = fieldErrors.iamRoleArn;
+            return;
+          }
+          await onSuccess();
+          return { type: 'success' as const };
+        } catch (e) {
+          error =
+            e instanceof Error
+              ? e.message
+              : translate('common.unexpected-error');
+        }
+      },
+    },
+  );
+
+  const { form, errors, enhance, submitting } = superform;
+
+  const errorInSection = $derived(
+    hasOwnSection(
+      offersHighAvailability
+        ? regionValues[0]?.values.provider
+        : $form.provider,
+    ),
+  );
+</script>
+
+<div class="relative flex max-w-[45rem] flex-col gap-4" bind:this={formRoot}>
+  <form class="flex flex-col gap-4" use:enhance novalidate>
+    <Card class="p-5">
+      <h2 class="text-base font-medium">
+        {translate('workers.configuration-section')}
+      </h2>
+      <p class="mb-4 text-sm text-secondary">
+        {translate('workers.deployment-configuration-description')}
+      </p>
+      <div class="flex flex-col gap-4">
+        <Input
+          bind:value={$form.name}
+          id="name"
+          name="name"
+          label={translate('workers.name-label')}
+          hintText={$errors.name?.[0]}
+          error={!!$errors.name?.[0]}
+          placeholder={translate('workers.name-placeholder')}
+          required
+        />
+        <Input
+          bind:value={$form.buildId}
+          id="buildId"
+          name="buildId"
+          label={translate('workers.build-id-label')}
+          hintText={$errors.buildId?.[0] || translate('workers.build-id-hint')}
+          error={!!$errors.buildId?.[0]}
+          placeholder=""
+          required
+        />
+      </div>
+    </Card>
+
+    <Card class="p-5">
+      <h2 class="text-base font-medium">
+        {translate('workers.compute-provider')}
+      </h2>
+      <p class="mb-4 text-sm text-secondary">
+        {translate('workers.compute-description')}
+      </p>
+      {#if offersHighAvailability && regions}
+        <ComputeProviderPerRegion
+          {namespace}
+          {regions}
+          {computeProviders}
+          {credentials}
+          deploymentName={$form.name}
+          buildId={$form.buildId}
+          bind:regionValues
+          {regionErrors}
+          regionServerErrors={errorsByRegion}
+          sectionServerError={error}
+        />
+      {:else}
+        <ComputeProviderPicker
+          layout="summary"
+          bind:provider={$form.provider}
+          providers={computeProviders}
+        />
+        <hr class="my-5 border-primary" />
+        <SingleRegionCompute
+          provider={$form.provider}
+          values={$form}
+          {regions}
+          {namespace}
+          deploymentName={$form.name}
+          buildId={$form.buildId}
+          serverError={error}
+          latencyNotice
+        >
+          {#snippet fields()}
+            <ComputeFields
+              bind:values={$form}
+              provider={$form.provider}
+              leadingDivider={false}
+              lambdaArnPlaceholder={lambdaArnPlaceholderFor(
+                regions?.[0]?.providerRegion,
+              )}
+              {gcpRegions}
+              {credentials}
+              {templates}
+              errors={$errors}
+            />
+          {/snippet}
+        </SingleRegionCompute>
+      {/if}
+    </Card>
+
+    {#if error && !errorInRegion && !errorInSection}
+      <Alert intent="error" title={translate('common.error-occurred')}
+        >{error}</Alert
+      >
+    {/if}
+
+    <div class="flex gap-4">
+      <Button type="submit" loading={$submitting}>
+        {translate('common.create')}
+      </Button>
+      <Button variant="ghost" href={cancelHref}>
+        {translate('common.cancel')}
+      </Button>
+    </div>
+  </form>
+</div>

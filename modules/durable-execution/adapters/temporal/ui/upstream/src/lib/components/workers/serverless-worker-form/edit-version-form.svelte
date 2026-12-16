@@ -1,0 +1,271 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import { superForm } from 'sveltekit-superforms';
+  import { zodClient } from 'sveltekit-superforms/adapters';
+
+  import Alert from '$lib/holocene/alert.svelte';
+  import Button from '$lib/holocene/button.svelte';
+  import Card from '$lib/holocene/card.svelte';
+  import { translate } from '$lib/i18n/translate';
+
+  import {
+    type ComputeProviderTemplateMap,
+    hasOwnSection,
+  } from './compute-providers';
+  import type { ComputeSection } from './fields/types';
+  import { revealFirstProblem } from './motion';
+  import {
+    type ComputeRegion,
+    lambdaArnPlaceholderFor,
+    regionServerErrors,
+    type ScalingGroupSlot,
+  } from './multi-region';
+  import {
+    type ComputeFieldErrors,
+    type ComputeInitialValues,
+    type ComputeProviderOption,
+    type ComputeProviderValue,
+    defaultScaleDownStabilization,
+    type EditVersionFormData,
+    editVersionSchema,
+    multiRegionEditVersionSchema,
+    type RegionComputeValues,
+    validateRegionValues,
+  } from './shared';
+
+  import ComputeFields from './compute-fields.svelte';
+  import ComputeProviderPerRegion from './compute-provider-per-region.svelte';
+  import ComputeProviderPicker from './compute-provider-picker.svelte';
+  import SingleRegionCompute from './single-region-compute.svelte';
+
+  interface Props {
+    initialData: ComputeInitialValues & { provider: ComputeProviderValue };
+    /** The replica's saved values, when the Version has a replica group. */
+    initialReplicaData?: ComputeInitialValues;
+    /** Replica regions that already have a group, so high availability starts on. */
+    enabledRegionIds?: readonly string[];
+    /** Where the primary saves. See scalingGroupSlots. */
+    primaryGroup?: ScalingGroupSlot;
+    /** Where the replica saves. See scalingGroupSlots. */
+    replicaGroup?: ScalingGroupSlot;
+    /** False when the Version has compute only in the replica. */
+    initialRunsInPrimary?: boolean;
+    onSubmit: (
+      data: EditVersionFormData,
+      regions?: RegionComputeValues[],
+    ) => Promise<void>;
+    onDelete: () => void;
+    cancelHref: string;
+    error?: string;
+    computeProviders?: readonly ComputeProviderOption[];
+    gcpRegions?: string[];
+    /** Credential components supplied by the consumer, keyed by provider. */
+    credentials?: Partial<Record<ComputeProviderValue, ComputeSection>>;
+    /**
+     * The templates offered per provider. Defaults to the ones bundled here,
+     * which is what a self-hosted deployment wants. A consumer overrides them
+     * by passing a full map: it is exhaustive over ComputeProviderValue, so
+     * adding a provider fails the consumer's type check until it supplies
+     * templates for it.
+     */
+    templates?: ComputeProviderTemplateMap;
+    /**
+     * Regions this namespace runs in. When more than one is provided (a highly
+     * available namespace), the form edits a compute provider per region.
+     */
+    regions?: readonly ComputeRegion[];
+    /** Namespace name, shown in the multi-region heading. */
+    namespace?: string;
+    /** The Worker Deployment this version belongs to, shown in the preview. */
+    deploymentName?: string;
+    /** The version being edited, shown in the preview. */
+    buildId?: string;
+  }
+
+  let {
+    initialData,
+    initialReplicaData,
+    enabledRegionIds = [],
+    primaryGroup,
+    replicaGroup,
+    initialRunsInPrimary,
+    onSubmit,
+    onDelete,
+    cancelHref,
+    error,
+    computeProviders,
+    gcpRegions,
+    credentials,
+    templates,
+    regions,
+    namespace = '',
+    deploymentName,
+    buildId,
+  }: Props = $props();
+
+  /** High availability is offered when the Namespace has a replica. */
+  const offersHighAvailability = $derived(
+    !!regions?.some(({ role }) => role === 'replica'),
+  );
+
+  let regionValues = $state<RegionComputeValues[]>([]);
+  let regionErrors = $state<Record<string, ComputeFieldErrors>>({});
+
+  /** A server error that names a region shows in that region's block. */
+  const errorsByRegion = $derived(regionServerErrors(error, regions));
+
+  let formRoot = $state<HTMLElement>();
+
+  // A server error can land in a region card far above the submit button.
+  $effect(() => {
+    if (error) untrack(() => revealFirstProblem(formRoot));
+  });
+  const errorInRegion = $derived(Object.keys(errorsByRegion).length > 0);
+
+  const superform = superForm(
+    {
+      provider: initialData.provider,
+      lambdaArn: initialData.lambdaArn ?? '',
+      agentCoreEndpointArn: initialData.agentCoreEndpointArn ?? '',
+      iamRoleArn: initialData.iamRoleArn ?? '',
+      roleExternalId: initialData.roleExternalId ?? '',
+      gcpProject: initialData.gcpProject ?? '',
+      gcpRegion: initialData.gcpRegion ?? '',
+      gcpWorkerPool: initialData.gcpWorkerPool ?? '',
+      gcpServiceAccount: initialData.gcpServiceAccount ?? '',
+      modalAppName: initialData.modalAppName ?? '',
+      modalFunctionName: initialData.modalFunctionName ?? '',
+      modalEnvironment: initialData.modalEnvironment ?? '',
+      modalWorkspaceId: initialData.modalWorkspaceId ?? '',
+      modalAppVersion: initialData.modalAppVersion ?? '',
+      minReplicas: initialData.minReplicas ?? 0,
+      maxReplicas: initialData.maxReplicas ?? 30,
+      initialReplicas: initialData.initialReplicas ?? 0,
+      utilizationTarget: initialData.utilizationTarget ?? 0.8,
+      scaleDownStabilization:
+        initialData.scaleDownStabilization ?? defaultScaleDownStabilization,
+      scaleUpCooloffMs: initialData.scaleUpCooloffMs,
+      scaleUpBacklogThreshold: initialData.scaleUpBacklogThreshold,
+      maxWorkerLifetimeMs: initialData.maxWorkerLifetimeMs,
+      metricsPollIntervalMs: initialData.metricsPollIntervalMs,
+    },
+    {
+      SPA: true,
+      validators: zodClient(
+        untrack(() => offersHighAvailability)
+          ? multiRegionEditVersionSchema
+          : editVersionSchema,
+      ),
+      resetForm: false,
+      dataType: 'json',
+      onUpdate: async ({ form }) => {
+        if (!form.valid) return;
+        if (offersHighAvailability) {
+          regionErrors = validateRegionValues(regionValues);
+          if (Object.keys(regionErrors).length) {
+            revealFirstProblem(formRoot);
+            return;
+          }
+          // Always the regions: with high availability off the page still has
+          // to remove a replica group the Version had.
+          await onSubmit(form.data, regionValues);
+          return;
+        }
+        await onSubmit(form.data);
+      },
+    },
+  );
+
+  const { form, errors, enhance, submitting } = superform;
+
+  const errorInSection = $derived(
+    hasOwnSection(
+      offersHighAvailability
+        ? regionValues[0]?.values.provider
+        : $form.provider,
+    ),
+  );
+</script>
+
+<div class="relative flex max-w-[45rem] flex-col gap-6" bind:this={formRoot}>
+  {#if error && !errorInRegion && !errorInSection}
+    <Alert intent="error" title={translate('common.error-occurred')}
+      >{error}</Alert
+    >
+  {/if}
+  <form class="flex flex-col gap-6" use:enhance novalidate>
+    <Card class="p-5">
+      <h3 class="text-base font-medium">
+        {translate('workers.compute-section')}
+      </h3>
+      <p class="mb-4 text-sm text-secondary">
+        {translate('workers.compute-description')}
+      </p>
+      {#if offersHighAvailability && regions}
+        <ComputeProviderPerRegion
+          {namespace}
+          {regions}
+          {computeProviders}
+          {credentials}
+          {deploymentName}
+          {buildId}
+          bind:regionValues
+          {regionErrors}
+          {enabledRegionIds}
+          initialPrimary={initialData}
+          initialReplica={initialReplicaData}
+          {primaryGroup}
+          {replicaGroup}
+          {initialRunsInPrimary}
+          regionServerErrors={errorsByRegion}
+          sectionServerError={error}
+        />
+      {:else}
+        <ComputeProviderPicker
+          layout="summary"
+          bind:provider={$form.provider}
+          providers={computeProviders}
+        />
+        <hr class="my-5 border-primary" />
+        <SingleRegionCompute
+          provider={$form.provider}
+          values={$form}
+          {regions}
+          {namespace}
+          {deploymentName}
+          {buildId}
+          serverError={error}
+        >
+          {#snippet fields()}
+            <ComputeFields
+              bind:values={$form}
+              provider={$form.provider}
+              leadingDivider={false}
+              lambdaArnPlaceholder={lambdaArnPlaceholderFor(
+                regions?.[0]?.providerRegion,
+              )}
+              {gcpRegions}
+              {credentials}
+              {templates}
+              errors={$errors}
+            />
+          {/snippet}
+        </SingleRegionCompute>
+      {/if}
+    </Card>
+
+    <div class="flex items-center justify-between">
+      <div class="flex gap-4">
+        <Button type="submit" loading={$submitting}
+          >{translate('common.save')}</Button
+        >
+        <Button variant="ghost" href={cancelHref}
+          >{translate('common.cancel')}</Button
+        >
+      </div>
+      <Button variant="destructive" type="button" onclick={() => onDelete()}>
+        {translate('common.delete')}
+      </Button>
+    </div>
+  </form>
+</div>
