@@ -17,5 +17,12 @@ includes = [
 description = "Every file has a licence, as the REUSE specification asks"
 run = "uvx reuse@6.3.0 lint"
 
+[tasks."secrets:edit"]
+description = "Open the secrets of an environment in your editor, decrypted: mise run secrets:edit [local|production]"
+usage = 'arg "[environment]" default="local"'
+run = "sops edit config/${usage_environment}/secrets.sops.yaml"
+
 [tools]
+age = "1.4.0"
+sops = "3.13.3"
 uv = "0.13.15"
