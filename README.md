@@ -5,8 +5,11 @@ release each: `copy.bara.sky` says which, and `mise run copybara <workflow>` cop
 opens a pull request for each newer release; the code changes only when it is merged. `.copied` lists the copied
 folders, which our checks skip.
 
-- `modules/agentic-memory/adapters/cognee`: [cognee](https://github.com/topoteretes/cognee)
-- `modules/agent-runtime/adapters/librechat`: [LibreChat](https://github.com/danny-avila/LibreChat)
+- `modules/agentic-memory/adapters/cognee/upstream`: [cognee](https://github.com/topoteretes/cognee)
+- `modules/agent-runtime/adapters/librechat/upstream`: [LibreChat](https://github.com/danny-avila/LibreChat)
+
+Each module says what it needs in `contracts/`. An adapter fulfils that contract with the code of others: its own
+folder holds our code, and `upstream/` the copy, which Copybara replaces whole, so nothing of ours goes there.
 
 ## Licence
 
