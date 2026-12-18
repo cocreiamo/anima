@@ -1,0 +1,31 @@
+# Meilisearch: LibreChat's search over the conversations. It keeps its own index on its volume.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: meilisearch-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: meilisearch
+spec:
+  containers:
+    - name: meilisearch
+      image: docker.io/getmeili/meilisearch@sha256:8b57fc3c7f46535ddef3828df1538465ac19d892eb57c9a10da6df0880bd5856 # v1.35.1
+      env:
+        - { name: MEILI_ENV, value: production }
+        - { name: MEILI_NO_ANALYTICS, value: "true" }
+        - name: MEILI_MASTER_KEY
+          valueFrom: { secretKeyRef: { name: meilisearch, key: master-key } }
+      volumeMounts:
+        - name: data
+          mountPath: /meili_data
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: meilisearch-data

@@ -1,0 +1,209 @@
+# Brings a Fedora server to run anima as mise run dev runs it in the devcontainer: the same YAML, the same order
+# (infrastructure/stack.json), the same Secrets; only config/production/ differs. Run it with: mise run server
+# It can run again and again: it changes only what differs.
+- name: Anima on a Fedora server
+  hosts: anima
+  vars:
+    user: anima
+    home: /home/anima
+    root: /home/anima/anima
+    stack_file: "{{ lookup('ansible.builtin.file', playbook_dir + '/../stack.json') | from_json }}"
+    # The services of production: all, but those that name other environments.
+    services: "{{ stack_file.services | rejectattr('environments', 'defined') | list + (stack_file.services | selectattr('environments', 'defined') | selectattr('environments', 'contains', 'production') | list) }}"
+    stack: "{{ stack_file | combine({'services': stack_file.services | select('in', services) | list}) }}"
+    ports: "{{ lookup('ansible.builtin.file', playbook_dir + '/../../config/production/ports.json') | from_json }}"
+    repository: "{{ playbook_dir }}/../.."
+    sops_image: ghcr.io/getsops/sops@sha256:857f5a151ac0b2bfc55c1e4e5581d66fb8e268e4d106b38e74191f3bac9d58ea # v3.13.3
+  tasks:
+    - name: The address of the server is in config/production/inventory.yaml
+      ansible.builtin.assert:
+        that: ansible_host | length > 0
+        fail_msg: Write the address of the server in config/production/inventory.yaml
+      delegate_to: localhost
+      run_once: true
+
+    - name: Podman and age
+      become: true
+      ansible.builtin.dnf:
+        name: [podman, age]
+        state: present
+
+    - name: Only SSH, HTTP and HTTPS reach the server
+      become: true
+      block:
+        - name: The firewall
+          ansible.builtin.dnf:
+            name: firewalld
+            state: present
+        - name: It runs
+          ansible.builtin.systemd_service:
+            name: firewalld
+            state: started
+            enabled: true
+        - name: Which services it lets in
+          ansible.builtin.command: firewall-cmd --list-services
+          register: open_services
+          changed_when: false
+        - name: It lets in SSH, HTTP and HTTPS, and nothing else
+          ansible.builtin.shell: >-
+            {% for service in open_services.stdout.split() if service not in ['ssh', 'http', 'https'] %}firewall-cmd --permanent --remove-service={{ service }} && {% endfor %}
+            firewall-cmd --permanent --add-service=ssh --add-service=http --add-service=https && firewall-cmd --reload
+          when: open_services.stdout.split() | sort != ['http', 'https', 'ssh']
+
+    - name: A user without sudo may take ports 80 and 443, for Caddy
+      become: true
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/90-anima-ports.conf
+        content: "net.ipv4.ip_unprivileged_port_start = 80\n"
+        mode: "0644"
+      notify: Apply the kernel settings
+
+    - name: The user that runs the stack, without sudo
+      become: true
+      ansible.builtin.user:
+        name: "{{ user }}"
+        home: "{{ home }}"
+        shell: /bin/bash
+
+    - name: Its services run without anyone signed in
+      become: true
+      ansible.builtin.command: loginctl enable-linger {{ user }}
+      args:
+        creates: /var/lib/systemd/linger/{{ user }}
+
+    - name: The uid of the user
+      ansible.builtin.command: id -u {{ user }}
+      register: uid
+      changed_when: false
+
+    - name: The age key of the server, created only if it has none; it never leaves the server
+      become: true
+      become_user: "{{ user }}"
+      ansible.builtin.shell: install -d -m 700 {{ home }}/.config/sops/age && age-keygen -o {{ home }}/.config/sops/age/keys.txt
+      args:
+        creates: "{{ home }}/.config/sops/age/keys.txt"
+
+    - name: Its public half
+      become: true
+      become_user: "{{ user }}"
+      ansible.builtin.command: age-keygen -y {{ home }}/.config/sops/age/keys.txt
+      register: server_key
+      changed_when: false
+
+    - name: The server can open the secrets of production
+      ansible.builtin.assert:
+        that: server_key.stdout in lookup('ansible.builtin.file', repository + '/.sops.yaml')
+        fail_msg: >-
+          Add the key of the server to .sops.yaml (rule config/production/), then run
+          sops updatekeys config/production/secrets/*.sops.yaml, merge, and run mise run server again.
+          The key: {{ server_key.stdout }}
+
+    - name: The folders of the stack
+      become: true
+      become_user: "{{ user }}"
+      ansible.builtin.file:
+        path: "{{ root }}/{{ item }}"
+        state: directory
+        mode: "0700"
+      loop: "{{ ['config/production/secrets', '.config/containers/systemd'] + (stack.services | map(attribute='file') | map('dirname') | unique | list) }}"
+
+    - name: The YAML of each service
+      become: true
+      become_user: "{{ user }}"
+      ansible.builtin.copy:
+        src: "{{ repository }}/{{ item.file }}"
+        dest: "{{ root }}/{{ item.file }}"
+        mode: "0600"
+      loop: "{{ stack.services }}"
+      notify: Restart the stack
+
+    - name: The configuration and the encrypted secrets of production
+      become: true
+      become_user: "{{ user }}"
+      ansible.builtin.copy:
+        src: "{{ repository }}/config/production/"
+        dest: "{{ root }}/config/production/"
+        mode: "0600"
+      notify: Restart the stack
+
+    - name: The network of the stack
+      become: true
+      become_user: "{{ user }}"
+      ansible.builtin.copy:
+        dest: "{{ home }}/.config/containers/systemd/{{ stack.network }}.network"
+        content: |
+          [Network]
+          NetworkName={{ stack.network }}
+        mode: "0600"
+      notify: Restart the stack
+
+    - name: A Quadlet unit for each service, in the order of the stack
+      become: true
+      become_user: "{{ user }}"
+      ansible.builtin.template:
+        src: templates/service.kube.j2
+        dest: "{{ home }}/.config/containers/systemd/{{ item.1.name }}.kube"
+        mode: "0600"
+      loop: "{{ stack.services | zip([None] + stack.services[:-1]) | map('reverse') | list }}"
+      loop_control:
+        label: "{{ item.1.name }}"
+      notify: Restart the stack
+
+    - name: The secrets, decrypted on the server with its own key, as a Kubernetes Secret per service
+      become: true
+      become_user: "{{ user }}"
+      ansible.builtin.command:
+        argv: [podman, run, --rm, --entrypoint, sops, -e, SOPS_AGE_KEY_FILE=/key, -v, "{{ home }}/.config/sops/age/keys.txt:/key:ro,Z",
+               -v, "{{ root }}/config/production/secrets:/secrets:ro,Z", "{{ sops_image }}", decrypt, --output-type, json, "/secrets/{{ item | basename }}"]
+      loop: "{{ query('ansible.builtin.fileglob', repository + '/config/production/secrets/*.sops.yaml') }}"
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ uid.stdout }}
+      register: decrypted
+      changed_when: false
+      no_log: true
+
+    - name: The secrets, given to Podman
+      become: true
+      become_user: "{{ user }}"
+      ansible.builtin.command:
+        argv: [podman, kube, play, --replace, "-"]
+        stdin: |
+          {% for module in decrypted.results %}
+          {% for service, data in (module.stdout | from_json).items() %}
+          ---
+          {{ {'apiVersion': 'v1', 'kind': 'Secret', 'metadata': {'name': service}, 'stringData': data} | to_json }}
+          {% endfor %}
+          {% endfor %}
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ uid.stdout }}
+      no_log: true
+      changed_when: false
+      notify: Restart the stack
+
+  handlers:
+    - name: Apply the kernel settings
+      become: true
+      ansible.builtin.command: sysctl --system
+      changed_when: true
+
+    - name: Systemd reads the units again
+      become: true
+      become_user: "{{ user }}"
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ uid.stdout }}
+      ansible.builtin.systemd_service:
+        scope: user
+        daemon_reload: true
+      listen: Restart the stack
+
+    - name: Every service starts again, in the order of the stack
+      become: true
+      become_user: "{{ user }}"
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ uid.stdout }}
+      ansible.builtin.systemd_service:
+        scope: user
+        name: "{{ item.name }}.service"
+        state: restarted
+      loop: "{{ stack.services }}"
+      listen: Restart the stack

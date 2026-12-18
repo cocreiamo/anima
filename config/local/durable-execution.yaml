@@ -1,0 +1,22 @@
+# The module durable-execution on this computer: what is not secret. The secrets are in secrets/durable-execution.sops.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: temporal
+data:
+  LOG_LEVEL: info
+---
+# What Temporal reads again while it runs: its dynamic configuration.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: temporal-dynamicconfig
+data:
+  dynamicconfig.yaml: |
+    limit.maxIDLength:
+      - value: 255
+        constraints: {}
+    # On this computer only: search attributes are seen as soon as they are added.
+    system.forceSearchAttributesCacheRefreshOnRead:
+      - value: true
+        constraints: {}

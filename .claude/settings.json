@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(sops decrypt:*)",
+      "Bash(sops -d:*)",
+      "Bash(sops edit:*)",
+      "Bash(podman secret inspect:*)",
+      "Read(~/.config/sops/**)",
+      "Read(/run/secrets/**)"
+    ]
+  }
+}

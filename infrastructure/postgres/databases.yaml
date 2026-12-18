@@ -1,0 +1,82 @@
+# Every database of the modules, created by a job that can run again and again: it creates what is missing, sets the
+# password of each user from the Secret of its module (so a new password is a new secret and a new run), and never drops
+# anything. Removing a line leaves the database where it is: dropping one is done by hand.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-databases
+data:
+  # One line per database. Its owner is a user of the same name, unless a module keeps two databases under one user;
+  # the password of the owner is the key database-password of the Secret of the owner. Extensions: - for none.
+  # database            owner     module             extensions
+  databases: |
+    cognee               cognee    agentic-memory     vector
+    rag_api              rag_api   agent-runtime      vector
+    temporal             temporal  durable-execution  -
+    temporal_visibility  temporal  durable-execution  -
+  provision.sh: |
+    set -eu
+    export PGHOST=postgres PGUSER=postgres PGPASSWORD="$(cat /run/secrets/postgres/password)" PGOPTIONS="-c client_min_messages=warning"
+    until pg_isready -q; do sleep 1; done
+    while read -r database owner module extensions; do
+      password="$(cat "/run/secrets/$owner/password")"
+      psql -v ON_ERROR_STOP=1 -q -v database="$database" -v owner="$owner" -v password="$password" <<'SQL'
+    SELECT format('CREATE ROLE %I LOGIN', :'owner') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'owner') \gexec
+    ALTER ROLE :"owner" WITH LOGIN PASSWORD :'password';
+    SELECT format('CREATE DATABASE %I OWNER %I', :'database', :'owner') WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'database') \gexec
+    REVOKE ALL ON DATABASE :"database" FROM PUBLIC;
+    SQL
+      [ "$extensions" = - ] && extensions=
+      for extension in $(echo "$extensions" | tr ',' ' '); do
+        psql -v ON_ERROR_STOP=1 -q -d "$database" -c "CREATE EXTENSION IF NOT EXISTS \"$extension\""
+      done
+      echo "$database, of $module: ready"
+    done < /etc/postgres-databases/databases
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: postgres-databases
+spec:
+  # A job: it runs once; mise run dev, or systemd on the server, reads how it ended.
+  restartPolicy: Never
+  containers:
+    - name: provision
+      image: docker.io/pgvector/pgvector@sha256:137f044b0efe3d57f39b972b9b53641b1f2045b99d879e298bbf514a25787dcf # 0.8.1-pg17-trixie
+      command: [sh, /etc/postgres-databases/provision.sh]
+      volumeMounts:
+        - name: config
+          mountPath: /etc/postgres-databases
+          readOnly: true
+        - name: postgres
+          mountPath: /run/secrets/postgres
+          readOnly: true
+        - name: cognee
+          mountPath: /run/secrets/cognee
+          readOnly: true
+        - name: rag-api
+          mountPath: /run/secrets/rag_api
+          readOnly: true
+        - name: temporal
+          mountPath: /run/secrets/temporal
+          readOnly: true
+  volumes:
+    - name: config
+      configMap:
+        name: postgres-databases
+    - name: postgres
+      secret:
+        secretName: postgres
+    # Of each Secret, only the password of its database.
+    - name: cognee
+      secret:
+        secretName: cognee
+        items: [{ key: database-password, path: password }]
+    - name: rag-api
+      secret:
+        secretName: rag-api
+        items: [{ key: database-password, path: password }]
+    - name: temporal
+      secret:
+        secretName: temporal
+        items: [{ key: database-password, path: password }]

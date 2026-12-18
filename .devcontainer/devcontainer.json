@@ -7,11 +7,13 @@
   "containerUser": "podman",
   "remoteUser": "podman",
   "updateRemoteUserUID": false,
-  // Podman inside a container: your user becomes the podman user, and it can mount overlays.
-  "runArgs": ["--userns=keep-id:uid=1000,gid=1000", "--device=/dev/fuse", "--security-opt=label=disable"],
+  // Podman inside a container: your user becomes the podman user, it can mount overlays, and give pods a network of their own (/dev/net/tun, /proc/sys).
+  "runArgs": ["--userns=keep-id:uid=1000,gid=1000", "--device=/dev/fuse", "--device=/dev/net/tun", "--security-opt=label=disable", "--security-opt=unmask=/proc/sys"],
   // Your age key for SOPS stays on your computer; it is created there only if you have none.
   "initializeCommand": "mkdir -p \"$HOME/.config/sops/age\"",
   "mounts": ["source=${localEnv:HOME}/.config/sops/age,target=/home/podman/.config/sops/age,type=bind"],
+  // As config/local/ports.json opens them: LibreChat, cognee, Temporal's interface.
+  "forwardPorts": [3080, 8000, 8080],
   "remoteEnv": { "PATH": "/home/podman/.local/bin:/home/podman/.local/share/mise/shims:${containerEnv:PATH}" },
   "postCreateCommand": "curl -fsSL https://mise.run | MISE_VERSION=v2026.12.8 sh && ~/.local/bin/mise trust && ~/.local/bin/mise install && ~/.local/bin/mise run secrets:key && ~/.local/bin/mise run setup"
 }

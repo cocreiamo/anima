@@ -1,0 +1,14 @@
+# The web interface of Temporal, on port 8080 of its pod. It has no login of its own: config/<environment>/ports.json
+# opens it on this computer only, never in production.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: temporal-ui
+spec:
+  containers:
+    - name: ui
+      # The official image of the release that ui/upstream/ holds, until we build our own.
+      image: docker.io/temporalio/ui@sha256:182cf87609221e4629beb63e81642c04933b4527681f2ac0a669188e4cd2901a # 2.61.0
+      env:
+        - { name: TEMPORAL_ADDRESS, value: temporal:7233 }
+        - { name: TEMPORAL_DISABLE_NEWS_FETCH, value: "true" }

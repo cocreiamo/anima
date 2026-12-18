@@ -1,0 +1,72 @@
+# Temporal: its history in the database temporal of the shared Postgres, its visibility in temporal_visibility, both
+# owned by the user temporal. Before the server starts, the schema container brings both databases to the schema of
+# this release (it can run again and again: it applies only what is missing); beside it, the namespace container
+# creates the namespace default once the server answers. Clients reach it on temporal:7233.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: temporal
+spec:
+  initContainers:
+    - name: schema
+      # The official image of the release that upstream/ holds, until we build our own.
+      image: docker.io/temporalio/admin-tools@sha256:6a92ffde3fd4d949204e3216b0c749bcc536b2902ec808ea665059762fcca27f # 1.33.0
+      command:
+        - sh
+        - -euc
+        - |
+          for database in temporal:temporal temporal_visibility:visibility; do
+            set -- --plugin postgres12 --endpoint postgres --port 5432 --user temporal --password "$POSTGRES_PWD" --db "${database%%:*}"
+            temporal-sql-tool "$@" setup-schema --version 0.0
+            temporal-sql-tool "$@" update-schema --schema-name "postgresql/v12/${database#*:}"
+          done
+      env:
+        - name: POSTGRES_PWD
+          valueFrom: { secretKeyRef: { name: temporal, key: database-password } }
+  containers:
+    - name: server
+      image: docker.io/temporalio/server@sha256:186e82429c2c22489a82cd1ef38f22b101d3b9e06a4e1d88b662061587182518 # 1.33.0
+      # The parts of Temporal find each other at the address it tells them: the pod's, as the network of the stack
+      # resolves its name. Its image would take the address of the hostname, which in a devcontainer is the
+      # devcontainer's, out of their reach: the server would restart every minute.
+      command:
+        - sh
+        - -euc
+        - |
+          TEMPORAL_BROADCAST_ADDRESS="$(getent hosts temporal | awk '{ print $1; exit }')"
+          export TEMPORAL_BROADCAST_ADDRESS
+          exec /etc/temporal/entrypoint.sh
+      envFrom:
+        - configMapRef:
+            name: temporal
+      env:
+        - { name: DB, value: postgres12 }
+        - { name: POSTGRES_SEEDS, value: postgres }
+        - { name: DB_PORT, value: "5432" }
+        - { name: POSTGRES_USER, value: temporal }
+        - name: POSTGRES_PWD
+          valueFrom: { secretKeyRef: { name: temporal, key: database-password } }
+        # Every address of the pod, so that the namespace container reaches it on localhost and the others by name.
+        - { name: BIND_ON_IP, value: 0.0.0.0 }
+        - { name: DYNAMIC_CONFIG_FILE_PATH, value: /etc/temporal/dynamicconfig/dynamicconfig.yaml }
+      volumeMounts:
+        - name: dynamicconfig
+          mountPath: /etc/temporal/dynamicconfig
+          readOnly: true
+    - name: namespace
+      image: docker.io/temporalio/admin-tools@sha256:6a92ffde3fd4d949204e3216b0c749bcc536b2902ec808ea665059762fcca27f # 1.33.0
+      command:
+        - sh
+        - -euc
+        - |
+          trap exit INT TERM
+          until temporal operator cluster health >/dev/null 2>&1; do sleep 2 & wait; done
+          temporal operator namespace describe --namespace default >/dev/null 2>&1 || temporal operator namespace create --namespace default
+          echo "namespace default: ready"
+          sleep infinity & wait
+      env:
+        - { name: TEMPORAL_ADDRESS, value: 127.0.0.1:7233 }
+  volumes:
+    - name: dynamicconfig
+      configMap:
+        name: temporal-dynamicconfig

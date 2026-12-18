@@ -1,0 +1,510 @@
+<script lang="ts">
+  import { cva } from 'class-variance-authority';
+
+  import { page } from '$app/state';
+
+  import { translate } from '$lib/i18n/translate';
+  import { IconTemporalSchedules } from '$lib/io/icon';
+  import type { RootNode } from '$lib/services/workflow-service';
+  import { workflowRun } from '$lib/stores/workflow-run';
+  import type { WorkflowEvents } from '$lib/types/events';
+  import type { WorkflowExecution } from '$lib/types/workflows';
+  import { getWorkflowRelationships } from '$lib/utilities/get-workflow-relationships';
+  import {
+    routeForRelationships,
+    routeForSchedule,
+  } from '$lib/utilities/route-for';
+
+  import { showFullTree } from '../workflow-relationships.svelte';
+
+  import WorkflowFamilyNodeTree from './workflow-family-node-tree.svelte';
+
+  interface Props {
+    root: RootNode;
+    events: WorkflowEvents;
+    width: number;
+    height: number;
+    zoomLevel: number;
+    rootX?: number;
+    rootY?: number;
+    generation?: number;
+    openRuns: Map<number, string>;
+    expandAll: boolean;
+    onNodeClick: (node: RootNode, generation: number) => void;
+    activeWorkflow?: WorkflowExecution;
+  }
+
+  let {
+    root,
+    events,
+    width,
+    height,
+    zoomLevel,
+    rootX = 0,
+    rootY = 0,
+    generation = 1,
+    openRuns,
+    expandAll,
+    onNodeClick,
+    activeWorkflow,
+  }: Props = $props();
+
+  const workflow = $derived(page.params.workflow);
+  const run = $derived(page.params.run);
+  const namespace = $derived(page.params.namespace);
+  const fullWorkflow = $derived($workflowRun.workflow);
+  const workflowRelationships = $derived(
+    getWorkflowRelationships(fullWorkflow, events, page.data.namespace),
+  );
+  const firstRunId = $derived(workflowRelationships.firstRunId);
+  const isFirstRun = $derived(workflowRelationships.isFirstRun);
+  const nextRunId = $derived(workflowRelationships.nextRunId);
+  const previousRunId = $derived(workflowRelationships.previousRunId);
+
+  const getPositions = (
+    width: number,
+    height: number,
+    rootX: number,
+    rootY: number,
+  ) => {
+    const x = rootX || width / 2;
+    const y = rootY || height / 3;
+    const radius = 20;
+    return {
+      x,
+      y,
+      radius,
+    };
+  };
+
+  const positions = $derived(getPositions(width, height, rootX, rootY));
+  const x = $derived(positions.x);
+  const y = $derived(positions.y);
+  const radius = $derived(positions.radius);
+
+  const getPosition = (index: number) => {
+    const childY = y + 4 * radius;
+
+    const getX = () => {
+      const numberOfSiblings = root.children?.length;
+      if (numberOfSiblings === 1) return x;
+      const expandFactor = (radius * 6) / zoomLevel;
+      if (numberOfSiblings % 2 === 0) {
+        return (
+          x + (index - numberOfSiblings * 0.5) * expandFactor + expandFactor / 2
+        );
+      } else {
+        const middleIndex = numberOfSiblings / 2 - 0.5;
+        if (index === middleIndex) return x;
+        return x + (index - middleIndex) * expandFactor;
+      }
+    };
+
+    return { childX: getX(), childY };
+  };
+
+  const nodeClick = (e: Event, node: RootNode) => {
+    e.stopPropagation();
+    onNodeClick(node, generation);
+  };
+
+  const handleNodeKeydown = (event: KeyboardEvent, target: RootNode) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      nodeClick(event, target);
+    }
+  };
+
+  const isExpanded = (node: RootNode) => {
+    const opened = openRuns.get(generation) === node.workflow.runId;
+    return expandAll || opened;
+  };
+
+  const isCurrent = (node: RootNode) => {
+    return node.workflow.id === workflow && node.workflow.runId === run;
+  };
+
+  const isActive = (node: RootNode) => {
+    return node.workflow.runId === activeWorkflow?.runId;
+  };
+
+  const workflowStatus = cva(['stroke-2'], {
+    variants: {
+      status: {
+        Running: 'fill-blue-7 stroke-zaffre-8',
+        TimedOut: 'fill-persimmon-6 stroke-amber-8',
+        Completed: 'fill-green-5 stroke-green-8',
+        Failed: 'fill-persimmon-6 stroke-red-9',
+        ContinuedAsNew: 'fill-slate-blue-4 stroke-slate-blue-8',
+        Canceled: 'fill-zaffre-4 stroke-zaffre-7',
+        Terminated: 'fill-amber-5 stroke-amber-10',
+        Paused: 'fill-amber-5 stroke-amber-10',
+        Unspecified: 'fill-zaffre-4 stroke-zaffre-7',
+        Scheduled: 'fill-blue-7 stroke-zaffre-8',
+        Started: 'fill-blue-7 stroke-zaffre-8',
+        Open: 'fill-green-5 stroke-green-8',
+        New: 'fill-blue-7 stroke-zaffre-8',
+        Initiated: 'fill-blue-7 stroke-zaffre-8',
+        Fired: 'fill-purple-5 stroke-pink-8',
+        CancelRequested: 'fill-amber-5 stroke-amber-10',
+        Signaled: 'fill-purple-5 stroke-pink-8',
+      },
+    },
+  });
+</script>
+
+{#if root?.children.length}
+  <line
+    x1={getPosition(0).childX}
+    y1={getPosition(0).childY - 1.5 * radius}
+    x2={getPosition(root?.children.length - 1).childX}
+    y2={getPosition(0).childY - 1.5 * radius}
+    class="stroke-2 transition-all duration-300 ease-in-out {isActive(root)
+      ? 'stroke-indigo-10'
+      : 'stroke-zaffre-4 dark:stroke-indigo-12'}"
+  />
+{/if}
+{#each root?.children as child, index}
+  {@const { childX, childY } = getPosition(index)}
+  {#if child.children.length && isExpanded(child)}
+    <WorkflowFamilyNodeTree
+      root={child}
+      {events}
+      {width}
+      {height}
+      {zoomLevel}
+      rootX={childX}
+      rootY={childY}
+      generation={generation + 1}
+      {expandAll}
+      {openRuns}
+      {onNodeClick}
+      {activeWorkflow}
+    />
+  {/if}
+  <line
+    x1={childX}
+    y1={childY - 1.5 * radius}
+    x2={childX}
+    y2={childY}
+    class="stroke-2 transition-all duration-300 ease-in-out {isActive(root)
+      ? 'stroke-indigo-10'
+      : 'stroke-zaffre-4 dark:stroke-indigo-12'}"
+  />
+  <g
+    role="button"
+    tabindex="0"
+    aria-label={translate('workflows.family-node-label', {
+      id: child.workflow.id,
+      status: child.workflow.status ?? '',
+    })}
+    class="outline-none transition-all"
+    onclick={(e) => nodeClick(e, child)}
+    onkeydown={(e) => handleNodeKeydown(e, child)}
+  >
+    {#if child?.children?.length && isExpanded(child)}
+      <line
+        x1={childX}
+        y1={childY}
+        x2={childX}
+        y2={childY + 2.5 * radius}
+        class="stroke-2 duration-300 ease-in-out {isActive(child)
+          ? 'stroke-indigo-10'
+          : 'stroke-zaffre-4 dark:stroke-indigo-12'}"
+      />
+    {/if}
+    {#if isActive(child)}
+      <circle
+        cx={childX}
+        cy={childY}
+        r={radius}
+        class="fill-indigo-10"
+        fill-opacity=".95"
+      />
+    {/if}
+    {#if isCurrent(child)}
+      <circle
+        cx={childX}
+        cy={childY}
+        r={radius}
+        class="fill-indigo-6"
+        fill-opacity=".75"
+      />
+    {/if}
+    <rect
+      class={workflowStatus({ status: child.workflow.status })}
+      x={childX - radius / 2}
+      y={childY - radius / 2}
+      cx={radius / 2}
+      cy={radius / 2}
+      width={radius}
+      height={radius}
+      cursor="pointer"
+    />
+    {#if child?.children?.length && !isExpanded(child)}
+      <text
+        x={childX}
+        y={childY + 2 * radius}
+        class="text-center font-mono"
+        fill="currentColor"
+        text-anchor="middle"
+        font-weight="500">{child.children.length}</text
+      >
+    {/if}
+    {#if !$showFullTree}
+      <text
+        x={!child?.children?.length ? childX : childX + 8}
+        y={!child?.children?.length
+          ? childY + 1.15 * radius
+          : childY - 1.15 * radius}
+        class={!child?.children?.length ? '[writing-mode:vertical-lr]' : ''}
+        fill="currentcolor"
+        text-anchor={!child?.children?.length ? 'start' : 'start'}
+        font-weight="500">{child.workflow.id}</text
+      >
+    {/if}
+  </g>
+  {#if !$showFullTree && (child.siblingCount ?? 0) > 0}
+    <line
+      x1={x}
+      y1={y}
+      x2={x - 4 * radius}
+      y2={y}
+      class="stroke-slate-blue-3 stroke-2 duration-300 ease-in-out dark:stroke-neutral-9"
+    />
+    <rect
+      class="fill-white stroke-slate-blue-3 dark:fill-neutral-12 dark:stroke-neutral-9"
+      x={x - 3 * radius - radius / 2}
+      y={y - radius / 4}
+      cx={radius / 2}
+      cy={radius / 2}
+      width={radius / 2}
+      height={radius / 2}
+    />
+    <rect
+      class="fill-white stroke-slate-blue-3 dark:fill-neutral-12 dark:stroke-neutral-9"
+      x={x - 1.5 * radius - radius / 2}
+      y={y - radius / 4}
+      cx={radius / 2}
+      cy={radius / 2}
+      width={radius / 2}
+      height={radius / 2}
+    />
+    <line
+      x1={x}
+      y1={y}
+      x2={x + 4 * radius}
+      y2={y}
+      class="stroke-slate-blue-3 stroke-2 duration-300 ease-in-out dark:stroke-neutral-9"
+    />
+    <rect
+      class="fill-white stroke-slate-blue-3 dark:fill-neutral-12 dark:stroke-neutral-9"
+      x={x + 1.5 * radius}
+      y={y - radius / 4}
+      cx={radius / 2}
+      cy={radius / 2}
+      width={radius / 2}
+      height={radius / 2}
+    />
+    <rect
+      class="fill-white stroke-slate-blue-3 dark:fill-neutral-12 dark:stroke-neutral-9"
+      x={x + 3 * radius}
+      y={y - radius / 4}
+      cx={radius / 2}
+      cy={radius / 2}
+      width={radius / 2}
+      height={radius / 2}
+    />
+  {/if}
+{/each}
+
+{#if generation === 1}
+  <g
+    role="button"
+    class="outline-none"
+    tabindex="0"
+    aria-label={translate('workflows.family-node-label', {
+      id: root.workflow.id,
+      status: root.workflow.status ?? '',
+    })}
+    onclick={(e) => nodeClick(e, root)}
+    onkeydown={(e) => handleNodeKeydown(e, root)}
+  >
+    {#if root?.scheduleId}
+      <line
+        x1={x}
+        y1={y}
+        x2={x}
+        y2={y - 2.5 * radius}
+        stroke-dasharray="3 2"
+        class="stroke-zaffre-4 stroke-2 transition-all duration-300 ease-in-out dark:stroke-indigo-12"
+      />
+      <line
+        x1={x - 5 * radius}
+        y1={y - 2.5 * radius}
+        x2={x}
+        y2={y - 2.5 * radius}
+        stroke-dasharray="3 2"
+        class="stroke-zaffre-4 stroke-2 transition-all duration-300 ease-in-out dark:stroke-indigo-12"
+      />
+      <IconTemporalSchedules x={x - 9.25 * radius} y={y - 4.15 * radius} />
+      <text
+        x={x - 5.25 * radius}
+        y={y - 3.5 * radius}
+        fill="currentColor"
+        text-anchor="end"
+        font-weight="500">Schedule</text
+      >
+      <a href={routeForSchedule({ namespace, scheduleId: root.scheduleId })}>
+        <text
+          x={x - 5.25 * radius}
+          y={y - 2.5 * radius}
+          fill="currentColor"
+          text-decoration="underline"
+          text-anchor="end"
+          font-weight="500">{root.scheduleId}</text
+        >
+      </a>
+    {/if}
+    {#if nextRunId}
+      <line
+        x1={x}
+        y1={y}
+        x2={x + 4 * radius}
+        y2={y}
+        class="stroke-zaffre-4 stroke-2 transition-all duration-300 ease-in-out dark:stroke-indigo-12"
+      />
+      <text
+        x={x + 4.25 * radius}
+        y={y - 4}
+        fill="currentColor"
+        text-anchor="start"
+        font-weight="500">Next Execution</text
+      >
+      <a href={routeForRelationships({ namespace, workflow, run: nextRunId })}>
+        <text
+          x={x + 4.25 * radius}
+          y={y + radius - 4}
+          fill="currentColor"
+          text-decoration="underline"
+          text-anchor="start"
+          font-weight="500">{nextRunId}</text
+        >
+      </a>
+    {/if}
+    {#if previousRunId}
+      <line
+        x1={x}
+        y1={y}
+        x2={x - 4 * radius}
+        y2={y}
+        class="stroke-zaffre-4 stroke-2 transition-all duration-300 ease-in-out dark:stroke-indigo-12"
+      />
+      <text
+        x={x - 4.25 * radius}
+        y={y - 4}
+        fill="currentColor"
+        text-anchor="end"
+        font-weight="500"
+        >{previousRunId === firstRunId ? 'First' : 'Previous'} Execution</text
+      >
+      <a
+        href={routeForRelationships({
+          namespace,
+          workflow,
+          run: previousRunId,
+        })}
+      >
+        <text
+          href={routeForRelationships({
+            namespace,
+            workflow,
+            run: previousRunId,
+          })}
+          x={x - 4.25 * radius}
+          y={y + radius - 4}
+          fill="currentColor"
+          text-decoration="underline"
+          text-anchor="end"
+          font-weight="500">{previousRunId}</text
+        >
+      </a>
+    {/if}
+    {#if !isFirstRun && firstRunId && previousRunId !== firstRunId}
+      <line
+        x1={previousRunId ? x - 4 * radius : x}
+        y1={y}
+        x2={radius}
+        y2={y}
+        stroke-dasharray="3 2"
+        class="stroke-zaffre-4 stroke-2 transition-all duration-300 ease-in-out dark:stroke-indigo-12"
+      />
+      <text
+        x={radius}
+        y={y - 4}
+        fill="currentColor"
+        text-anchor="start"
+        font-weight="500">First Execution</text
+      >
+      <a href={routeForRelationships({ namespace, workflow, run: firstRunId })}>
+        <text
+          x={radius}
+          y={y + radius - 4}
+          fill="currentColor"
+          text-decoration="underline"
+          text-anchor="start"
+          font-weight="500">{firstRunId}</text
+        >
+      </a>
+    {/if}
+    {#if root?.children?.length}
+      <line
+        x1={x}
+        y1={y}
+        x2={x}
+        y2={y + 2.5 * radius}
+        class="stroke-2 transition-all duration-300 ease-in-out {isActive(root)
+          ? 'stroke-indigo-10'
+          : 'stroke-zaffre-4 dark:stroke-indigo-12'}"
+      />
+    {/if}
+    {#if isCurrent(root)}
+      <circle
+        cx={x}
+        cy={y}
+        r={radius}
+        class="fill-indigo-6"
+        fill-opacity=".75"
+      />
+    {/if}
+    {#if isActive(root)}
+      <circle
+        cx={x}
+        cy={y}
+        r={radius}
+        class="fill-indigo-10"
+        fill-opacity=".95"
+      />
+    {/if}
+    <rect
+      class={workflowStatus({ status: root.workflow.status })}
+      x={x - radius / 2}
+      y={y - radius / 2}
+      width={radius}
+      height={radius}
+      cx={radius / 2}
+      cy={radius / 2}
+    />
+    {#if root?.children?.length}
+      <text
+        {x}
+        y={y - 1.25 * radius}
+        class="text-center {$showFullTree && 'font-mono'}"
+        fill="currentColor"
+        text-anchor="middle"
+        font-weight="500"
+        >{$showFullTree ? root.children.length : root.workflow.id}</text
+      >
+    {/if}
+  </g>
+{/if}

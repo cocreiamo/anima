@@ -1,0 +1,76 @@
+# LibreChat: the service people use, on port 3080 of its pod; config/<environment>/ports.json says who reaches it.
+# Its conversations are in MongoDB, its search in Meilisearch, its files in rag_api; librechat.yaml and what changes
+# with the environment come from config/<environment>/agent-runtime.yaml.
+# Its files and the images it makes, each on a volume of its own: Podman does not create a subPath in an empty volume.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: librechat-uploads
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: librechat-images
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: librechat
+spec:
+  containers:
+    - name: librechat
+      # The official image of the release that upstream/ holds, until we build our own.
+      image: ghcr.io/librechat-ai/librechat@sha256:4a3967a47031c1fdba8302a6a341be7671101e40b617f7934ba25aac69fcea2b # v0.8.9
+      envFrom:
+        - configMapRef:
+            name: librechat
+      env:
+        - { name: HOST, value: 0.0.0.0 }
+        - { name: PORT, value: "3080" }
+        - { name: CONFIG_PATH, value: /etc/librechat/librechat.yaml }
+        - { name: MEILI_HOST, value: "http://meilisearch:7700" }
+        - { name: RAG_API_URL, value: "http://rag-api:8000" }
+        - name: MONGO_URI
+          valueFrom: { secretKeyRef: { name: librechat, key: mongo-uri } }
+        - name: CREDS_KEY
+          valueFrom: { secretKeyRef: { name: librechat, key: creds-key } }
+        - name: CREDS_IV
+          valueFrom: { secretKeyRef: { name: librechat, key: creds-iv } }
+        - name: JWT_SECRET
+          valueFrom: { secretKeyRef: { name: librechat, key: jwt-secret } }
+        - name: JWT_REFRESH_SECRET
+          valueFrom: { secretKeyRef: { name: librechat, key: jwt-refresh-secret } }
+        - name: MEILI_MASTER_KEY
+          valueFrom: { secretKeyRef: { name: librechat, key: meili-master-key } }
+        - name: OPENAI_API_KEY
+          valueFrom: { secretKeyRef: { name: librechat, key: openai-api-key } }
+        - name: ANTHROPIC_API_KEY
+          valueFrom: { secretKeyRef: { name: librechat, key: anthropic-api-key } }
+      volumeMounts:
+        - name: config
+          mountPath: /etc/librechat
+          readOnly: true
+        - name: uploads
+          mountPath: /app/uploads
+        - name: images
+          mountPath: /app/client/public/images
+  volumes:
+    - name: config
+      configMap:
+        name: librechat-config
+    - name: uploads
+      persistentVolumeClaim:
+        claimName: librechat-uploads
+    - name: images
+      persistentVolumeClaim:
+        claimName: librechat-images

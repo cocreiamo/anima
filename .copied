@@ -1,3 +1,6 @@
 # The code of others, copied whole by Copybara (copy.bara.sky): our checks skip it, since it is theirs.
 modules/agentic-memory/adapters/cognee/upstream/
 modules/agent-runtime/adapters/librechat/upstream/
+modules/agent-runtime/adapters/librechat/rag-api/upstream/
+modules/durable-execution/adapters/temporal/upstream/
+modules/durable-execution/adapters/temporal/ui/upstream/

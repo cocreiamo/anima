@@ -1,0 +1,59 @@
+<script lang="ts">
+  import type { ClassNameValue } from 'tailwind-merge';
+
+  import Tooltip from '$lib/holocene/tooltip.svelte';
+  import { type IconComponent } from '$lib/io/icon';
+
+  import DetailListValue from './detail-list-value.svelte';
+
+  interface Props {
+    copyable?: boolean;
+    copyableText?: string;
+    text: string;
+    tooltipText?: string;
+    tooltipWidth?: number;
+    Icon?: IconComponent | undefined;
+    iconPosition?: 'leading' | 'trailing';
+    hasNumber?: boolean;
+    class?: ClassNameValue;
+  }
+
+  let {
+    copyable,
+    text,
+    copyableText = text,
+    tooltipText,
+    tooltipWidth = 256,
+    Icon,
+    iconPosition = 'leading',
+    hasNumber = /\d/.test(text ?? ''),
+    class: className = '',
+  }: Props = $props();
+</script>
+
+{#snippet content()}
+  <div class="flex select-all items-center gap-1 truncate rounded-sm">
+    {#if Icon && iconPosition === 'leading'}
+      <Icon class="shrink-0" />
+    {/if}
+    <span class="truncate {hasNumber ? 'font-mono' : ''}">{text}</span>
+    {#if Icon && iconPosition === 'trailing'}
+      <Icon class="shrink-0" />
+    {/if}
+  </div>
+{/snippet}
+
+<DetailListValue class={className} {copyable} {copyableText}>
+  {#if tooltipText}
+    <Tooltip
+      text={tooltipText}
+      top
+      width={tooltipWidth}
+      class="min-w-0 font-sans"
+    >
+      {@render content()}
+    </Tooltip>
+  {:else}
+    {@render content()}
+  {/if}
+</DetailListValue>
