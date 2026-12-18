@@ -1,0 +1,18 @@
+# The module durable-execution in production: what is not secret. The secrets are in secrets/durable-execution.sops.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: temporal
+data:
+  LOG_LEVEL: warn
+---
+# What Temporal reads again while it runs: its dynamic configuration.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: temporal-dynamicconfig
+data:
+  dynamicconfig.yaml: |
+    limit.maxIDLength:
+      - value: 255
+        constraints: {}

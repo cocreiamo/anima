@@ -2,3 +2,5 @@
 modules/agentic-memory/adapters/cognee/upstream/
 modules/agent-runtime/adapters/librechat/upstream/
 modules/agent-runtime/adapters/librechat/rag-api/upstream/
+modules/durable-execution/adapters/temporal/upstream/
+modules/durable-execution/adapters/temporal/ui/upstream/

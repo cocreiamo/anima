@@ -12,8 +12,8 @@
   // Your age key for SOPS stays on your computer; it is created there only if you have none.
   "initializeCommand": "mkdir -p \"$HOME/.config/sops/age\"",
   "mounts": ["source=${localEnv:HOME}/.config/sops/age,target=/home/podman/.config/sops/age,type=bind"],
-  // LibreChat, as mise run dev starts it.
-  "forwardPorts": [3080],
+  // As config/local/ports.json opens them: LibreChat, cognee, Temporal's interface.
+  "forwardPorts": [3080, 8000, 8080],
   "remoteEnv": { "PATH": "/home/podman/.local/bin:/home/podman/.local/share/mise/shims:${containerEnv:PATH}" },
   "postCreateCommand": "curl -fsSL https://mise.run | MISE_VERSION=v2026.12.8 sh && ~/.local/bin/mise trust && ~/.local/bin/mise install && ~/.local/bin/mise run secrets:key && ~/.local/bin/mise run setup"
 }
