@@ -1,0 +1,3 @@
+# The code of others, copied whole by Copybara (copy.bara.sky): our checks skip it, since it is theirs.
+modules/agentic-memory/adapters/cognee/
+modules/agent-runtime/adapters/librechat/

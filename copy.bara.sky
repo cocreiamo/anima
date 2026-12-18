@@ -1,7 +1,8 @@
 # The code of others that this repository holds, copied by Copybara (https://github.com/google/copybara) at the release
 # each workflow pins: all of it, readable here, and changed only by copying another release.
 # To move to another release, change its ref and run: mise run copybara <workflow>
-# Copybara pushes the copy to the branch copybara/<workflow>; it reaches main by a pull request.
+# Copybara pushes the copy to the branch copybara/<workflow>; it reaches main by a pull request. Every Monday the
+# platform opens one for each newer release. A new copy goes in .copied too.
 
 def copy(name, url, ref, path):
     core.workflow(
