@@ -1,0 +1,25 @@
+# The code of others that this repository holds, copied by Copybara (https://github.com/google/copybara) at the release
+# each workflow pins: all of it, readable here, and changed only by copying another release.
+# To move to another release, change its ref and run: mise run copybara <workflow>
+# Copybara pushes the copy to the branch copybara/<workflow>; it reaches main by a pull request.
+
+def copy(name, url, ref, path):
+    core.workflow(
+        name = name,
+        origin = git.origin(url = url, ref = ref),
+        destination = git.destination(
+            url = "https://github.com/cocreiamo/anima.git",
+            fetch = "main",
+            push = "copybara/" + name,
+        ),
+        destination_files = glob([path + "/**"]),
+        authoring = authoring.overwrite("Cocreiamo <81918410+iambilotta@users.noreply.github.com>"),
+        mode = "SQUASH",
+        transformations = [
+            metadata.replace_message("chore: copy " + name + " " + ref + " into " + path + "\n\nFrom " + url),
+            core.move("", path),
+        ],
+    )
+
+copy("cognee", "https://github.com/topoteretes/cognee.git", "v1.6.16", "modules/agentic-memory/adapters/cognee")
+copy("librechat", "https://github.com/danny-avila/LibreChat.git", "v0.8.9", "modules/agent-runtime/adapters/librechat")
