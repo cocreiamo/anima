@@ -5,7 +5,7 @@
 //USAGE arg "<key>"
 //USAGE flag "--environment <environment>" default="local"
 //USAGE flag "--bytes <bytes>" default="32" help="How many random bytes"
-//USAGE flag "--hex" help="Write them in hexadecimal, as some programs want (LibreChat's creds-key is 32 bytes, creds-iv 16)"
+//USAGE flag "--hex" help="Write them in hexadecimal, as some programs want (LibreChat's creds-key is 32 bytes, creds-iv 16; MongoDB's keyfile takes no - or _)"
 // To rotate a password, generate it again: mise run dev loads it and restarts the services of the module.
 import { randomBytes } from "node:crypto";
 import { task } from "../../lib/stack.ts";

@@ -39,6 +39,7 @@ spec:
       args:
         - |
           set -eu
+          trap exit INT TERM
           export ROOT_PASSWORD="$(cat /run/secrets/mongodb/root-password)" LIBRECHAT_PASSWORD="$(cat /run/secrets/mongodb/librechat-password)"
           until mongosh --quiet --eval 'db.adminCommand({ ping: 1 })' >/dev/null 2>&1; do sleep 1; done
           mongosh --quiet --eval '
@@ -59,7 +60,7 @@ spec:
             else librechat.createUser({ user: "librechat", pwd: process.env.LIBRECHAT_PASSWORD, roles });
             print("mongodb: replica set and users ready");
           '
-          exec sleep infinity
+          sleep infinity & wait
       volumeMounts:
         - name: secret
           mountPath: /run/secrets/mongodb

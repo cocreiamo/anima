@@ -16,7 +16,7 @@ data:
     temporal_visibility  temporal  durable-execution  -
   provision.sh: |
     set -eu
-    export PGHOST=postgres PGUSER=postgres PGPASSWORD="$(cat /run/secrets/postgres/password)"
+    export PGHOST=postgres PGUSER=postgres PGPASSWORD="$(cat /run/secrets/postgres/password)" PGOPTIONS="-c client_min_messages=warning"
     until pg_isready -q; do sleep 1; done
     while read -r database owner module extensions; do
       password="$(cat "/run/secrets/$owner/password")"

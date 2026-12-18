@@ -26,6 +26,16 @@ spec:
   containers:
     - name: server
       image: docker.io/temporalio/server@sha256:186e82429c2c22489a82cd1ef38f22b101d3b9e06a4e1d88b662061587182518 # 1.33.0
+      # The parts of Temporal find each other at the address it tells them: the pod's, as the network of the stack
+      # resolves its name. Its image would take the address of the hostname, which in a devcontainer is the
+      # devcontainer's, out of their reach: the server would restart every minute.
+      command:
+        - sh
+        - -euc
+        - |
+          TEMPORAL_BROADCAST_ADDRESS="$(getent hosts temporal | awk '{ print $1; exit }')"
+          export TEMPORAL_BROADCAST_ADDRESS
+          exec /etc/temporal/entrypoint.sh
       envFrom:
         - configMapRef:
             name: temporal
@@ -49,10 +59,10 @@ spec:
         - sh
         - -euc
         - |
-          until temporal operator cluster health >/dev/null 2>&1; do sleep 2; done
+          trap exit INT TERM
+          until temporal operator cluster health >/dev/null 2>&1; do sleep 2 & wait; done
           temporal operator namespace describe --namespace default >/dev/null 2>&1 || temporal operator namespace create --namespace default
           echo "namespace default: ready"
-          trap exit INT TERM
           sleep infinity & wait
       env:
         - { name: TEMPORAL_ADDRESS, value: 127.0.0.1:7233 }

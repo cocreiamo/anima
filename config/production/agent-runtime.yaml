@@ -11,6 +11,8 @@ data:
   ALLOW_REGISTRATION: "false"
   ALLOW_SOCIAL_LOGIN: "false"
   NO_INDEX: "true"
+  # One LibreChat, without Redis: its scheduled tasks may run, since no other replica could run them twice.
+  SCHEDULES_SINGLE_PROCESS: "true"
 ---
 apiVersion: v1
 kind: ConfigMap
