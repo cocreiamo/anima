@@ -1,3 +1,6 @@
 node_modules/
 .env
 .env.*
+# Secrets are in git only encrypted: anything else in a secrets folder stays out.
+config/*/secrets/*
+!config/*/secrets/*.sops.yaml

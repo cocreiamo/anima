@@ -1,0 +1,6 @@
+# The production server: Fedora, reachable over SSH by a user who can use sudo. Write its address and that user.
+all:
+  hosts:
+    anima:
+      ansible_host: ""
+      ansible_user: fedora

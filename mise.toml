@@ -18,11 +18,23 @@ description = "Every file has a licence, as the REUSE specification asks"
 run = "uvx reuse@6.3.0 lint"
 
 [tasks."secrets:edit"]
-description = "Open the secrets of an environment in your editor, decrypted: mise run secrets:edit [local|production]"
-usage = 'arg "[environment]" default="local"'
-run = "sops edit config/${usage_environment}/secrets.sops.yaml"
+description = "Open the secrets of a module in your editor, decrypted; SOPS encrypts them again when you save"
+usage = '''
+arg "<module>"
+flag "--environment <environment>" default="local"
+'''
+run = "sops edit config/${usage_environment}/secrets/${usage_module}.sops.yaml"
+
+[tasks.server]
+description = "Bring the production server to run the stack, with Ansible: config/production/inventory.yaml says which"
+run = "ansible-playbook -i config/production/inventory.yaml infrastructure/server/playbook.yaml"
+
+[tasks."check:server"]
+description = "The playbook of the server is valid"
+run = "ansible-playbook --syntax-check -i config/production/inventory.yaml infrastructure/server/playbook.yaml"
 
 [tools]
+"pipx:ansible-core" = "2.22.1"
 age = "1.4.0"
 sops = "3.13.3"
 uv = "0.13.15"

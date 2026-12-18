@@ -1,0 +1,31 @@
+# The module agent-runtime in production: what is not secret; write its domain in DOMAIN_CLIENT and DOMAIN_SERVER. The
+# secrets are in secrets/agent-runtime.sops.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: librechat
+data:
+  DOMAIN_CLIENT: https://anima.invalid
+  DOMAIN_SERVER: https://anima.invalid
+  SEARCH: "true"
+  ALLOW_REGISTRATION: "false"
+  ALLOW_SOCIAL_LOGIN: "false"
+  NO_INDEX: "true"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: librechat-config
+data:
+  librechat.yaml: |
+    # https://www.librechat.ai/docs/configuration/librechat_yaml
+    version: 1.3.19
+    cache: true
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rag-api
+data:
+  EMBEDDINGS_PROVIDER: openai
+  EMBEDDINGS_MODEL: text-embedding-3-small

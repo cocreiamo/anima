@@ -1,0 +1,15 @@
+# The module agentic-memory on this computer: what is not secret. The secrets are in secrets/agentic-memory.sops.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cognee
+data:
+  # local: cognee reloads its code when it changes, and logs more.
+  ENV: local
+  LOG_LEVEL: INFO
+  DEFAULT_USER_EMAIL: founder@anima.local
+  LLM_PROVIDER: openai
+  LLM_MODEL: openai/gpt-6-luna
+  EMBEDDING_PROVIDER: openai
+  EMBEDDING_MODEL: openai/text-embedding-3-large
+  EMBEDDING_DIMENSIONS: "3072"
