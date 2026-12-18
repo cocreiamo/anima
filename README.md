@@ -21,12 +21,20 @@ have none (`~/.config/sops/age/keys.txt`: keep a copy in your password manager) 
 
 `mise run dev` starts every service of `infrastructure/stack.json`, in its order, as the server does: each is a
 Kubernetes YAML that `podman kube play` starts, with the ConfigMaps of its module from `config/local/<module>.yaml`. Then
-it watches them: a change to a YAML, a configuration or a secret restarts only what it touches. LibreChat is on
-http://localhost:3080. `mise run down` stops it; the data stays in its volumes.
+it watches them: a change to a YAML, a configuration or a secret restarts only what it touches. `mise run down` stops
+it; the data stays in its volumes.
+
+Inside the stack the services reach each other by name on the network `anima`, each on the usual port of its upstream:
+`postgres:5432`, `mongodb:27017`, `meilisearch:7700`, `cognee:8000`, `rag-api:8000`, `librechat:3080`. What is reached
+from outside is in `config/<environment>/ports.json`, and nothing else: on this computer LibreChat on
+http://127.0.0.1:3080 and cognee on http://127.0.0.1:8000, for you alone; in production only Caddy, on 80 and 443, which
+sends each domain to its service, and the firewall lets in only SSH, HTTP and HTTPS. To look inside a service, enter its
+pod: `podman exec -it postgres-postgres psql -U postgres`.
 
 | Where | What |
 | --- | --- |
 | `infrastructure/postgres/` | The one Postgres the modules share, and the job that creates the database and user of each |
+| `infrastructure/caddy/` | In production, the only way in: HTTPS for each domain |
 | `modules/agentic-memory/adapters/cognee/` | cognee: tables and vectors in Postgres, one schema per dataset; graph in Kuzu |
 | `modules/agent-runtime/adapters/librechat/` | LibreChat, its MongoDB (a replica set of one), Meilisearch and rag_api |
 | `config/<environment>/` | What changes with the environment; `secrets/` holds its secrets, encrypted |

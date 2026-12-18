@@ -1,0 +1,11 @@
+# Which domain reaches which service, in production. Write the domain of LibreChat in place of anima.invalid, as in
+# agent-runtime.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: caddy
+data:
+  Caddyfile: |
+    anima.invalid {
+      reverse_proxy librechat:3080
+    }

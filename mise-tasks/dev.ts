@@ -6,7 +6,7 @@
 // touches. The code in upstream/ is not watched: Copybara replaces it, we do not write there.
 import { existsSync, watch } from "node:fs";
 import { dirname, join, normalize } from "node:path";
-import { configFile, Failure, manifests, modules, run, secrets, secretsFile, stack, task, type Service } from "../lib/stack.ts";
+import { configFile, Failure, manifests, modules, ports, run, secrets, secretsFile, servicesOf, stack, task, type Service } from "../lib/stack.ts";
 
 const environment = process.env.usage_environment ?? "local";
 
@@ -18,6 +18,7 @@ function loadSecrets(module: string) {
 function start(service: Service) {
     const args = ["kube", "play", "--replace", "--network", stack.network];
     if (existsSync(configFile(environment, service.module))) args.push("--configmap", configFile(environment, service.module));
+    for (const port of ports(environment)[service.name] ?? []) args.push("--publish", port);
     run("podman", [...args, service.file], { capture: true });
     if (!service.job) return console.log(`${service.name}: started`);
     // A job runs to its end: its result decides whether the rest can start.
@@ -32,21 +33,21 @@ function start(service: Service) {
 function startAll() {
     if (run("podman", ["network", "exists", stack.network], { accept: [0, 1] }).status !== 0) run("podman", ["network", "create", stack.network], { capture: true });
     for (const module of modules(environment)) loadSecrets(module);
-    for (const service of stack.services) start(service);
+    for (const service of servicesOf(environment)) start(service);
 }
 
 /** What a changed file touches: the secrets to load again and the services to restart, in the order of the stack. */
 function touched(path: string): { secrets: string[]; services: Service[] } {
-    if (path === "infrastructure/stack.json") return { secrets: modules(environment), services: stack.services };
+    if (path === "infrastructure/stack.json" || path === join("config", environment, "ports.json")) return { secrets: modules(environment), services: servicesOf(environment) };
     const module = modules(environment).find((each) => path === secretsFile(environment, each));
-    if (module) return { secrets: [module], services: stack.services.filter((each) => each.module === module || each.name === "postgres-databases") };
-    const configured = stack.services.filter((each) => path === configFile(environment, each.module));
+    if (module) return { secrets: [module], services: servicesOf(environment).filter((each) => each.module === module || each.name === "postgres-databases") };
+    const configured = servicesOf(environment).filter((each) => path === configFile(environment, each.module));
     if (configured.length > 0) return { secrets: [], services: configured };
-    return { secrets: [], services: stack.services.filter((each) => path === each.file) };
+    return { secrets: [], services: servicesOf(environment).filter((each) => path === each.file) };
 }
 
 function watchChanges() {
-    const folders = new Set([join("config", environment), "infrastructure", ...stack.services.map((each) => dirname(each.file))]);
+    const folders = new Set([join("config", environment), "infrastructure", ...servicesOf(environment).map((each) => dirname(each.file))]);
     const changed = new Set<string>();
     let timer: NodeJS.Timeout | undefined;
     const apply = () => {
@@ -56,7 +57,7 @@ function watchChanges() {
         const toStart = new Set(work.flatMap((each) => each.services.map((service) => service.name)));
         try {
             for (const module of toLoad) loadSecrets(module);
-            for (const service of stack.services.filter((each) => toStart.has(each.name))) start(service);
+            for (const service of servicesOf(environment).filter((each) => toStart.has(each.name))) start(service);
         } catch (error) {
             console.error(error instanceof Failure ? error.message : error);
         }

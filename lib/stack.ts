@@ -1,12 +1,22 @@
 // What runs, in which order, and how: read by mise run dev and down here, and by Ansible on the server.
 // infrastructure/stack.json lists the services; each is a Kubernetes YAML that podman kube play starts, with the
-// ConfigMaps of its module from config/<environment>/<module>.yaml and the Secrets from config/<environment>/secrets/.
+// ConfigMaps of its module from config/<environment>/<module>.yaml, the Secrets from config/<environment>/secrets/ and
+// the ports from config/<environment>/ports.json. Inside the network of the stack, services reach each other by name.
 import { spawnSync, type SpawnSyncOptions } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-export interface Service { name: string; module: string; file: string; job?: boolean }
+export interface Service { name: string; module: string; file: string; job?: boolean; environments?: string[] }
 export const stack: { network: string; services: Service[] } = JSON.parse(readFileSync("infrastructure/stack.json", "utf8"));
+
+/** The services of an environment: all, but those that name the environments where they run. */
+export const servicesOf = (environment: string) => stack.services.filter((each) => !each.environments || each.environments.includes(environment));
+
+/** The ports of each service reached from outside its pod, in config/<environment>/ports.json: as podman --publish. */
+export function ports(environment: string): Record<string, string[]> {
+    const file = join("config", environment, "ports.json");
+    return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+}
 
 export class Failure extends Error {}
 

@@ -7,7 +7,11 @@
     user: anima
     home: /home/anima
     root: /home/anima/anima
-    stack: "{{ lookup('ansible.builtin.file', playbook_dir + '/../stack.json') | from_json }}"
+    stack_file: "{{ lookup('ansible.builtin.file', playbook_dir + '/../stack.json') | from_json }}"
+    # The services of production: all, but those that name other environments.
+    services: "{{ stack_file.services | rejectattr('environments', 'defined') | list + (stack_file.services | selectattr('environments', 'defined') | selectattr('environments', 'contains', 'production') | list) }}"
+    stack: "{{ stack_file | combine({'services': stack_file.services | select('in', services) | list}) }}"
+    ports: "{{ lookup('ansible.builtin.file', playbook_dir + '/../../config/production/ports.json') | from_json }}"
     repository: "{{ playbook_dir }}/../.."
     sops_image: ghcr.io/getsops/sops@sha256:857f5a151ac0b2bfc55c1e4e5581d66fb8e268e4d106b38e74191f3bac9d58ea # v3.13.3
   tasks:
@@ -23,6 +27,36 @@
       ansible.builtin.dnf:
         name: [podman, age]
         state: present
+
+    - name: Only SSH, HTTP and HTTPS reach the server
+      become: true
+      block:
+        - name: The firewall
+          ansible.builtin.dnf:
+            name: firewalld
+            state: present
+        - name: It runs
+          ansible.builtin.systemd_service:
+            name: firewalld
+            state: started
+            enabled: true
+        - name: Which services it lets in
+          ansible.builtin.command: firewall-cmd --list-services
+          register: open_services
+          changed_when: false
+        - name: It lets in SSH, HTTP and HTTPS, and nothing else
+          ansible.builtin.shell: >-
+            {% for service in open_services.stdout.split() if service not in ['ssh', 'http', 'https'] %}firewall-cmd --permanent --remove-service={{ service }} && {% endfor %}
+            firewall-cmd --permanent --add-service=ssh --add-service=http --add-service=https && firewall-cmd --reload
+          when: open_services.stdout.split() | sort != ['http', 'https', 'ssh']
+
+    - name: A user without sudo may take ports 80 and 443, for Caddy
+      become: true
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/90-anima-ports.conf
+        content: "net.ipv4.ip_unprivileged_port_start = 80\n"
+        mode: "0644"
+      notify: Apply the kernel settings
 
     - name: The user that runs the stack, without sudo
       become: true
@@ -147,6 +181,11 @@
       notify: Restart the stack
 
   handlers:
+    - name: Apply the kernel settings
+      become: true
+      ansible.builtin.command: sysctl --system
+      changed_when: true
+
     - name: Systemd reads the units again
       become: true
       become_user: "{{ user }}"

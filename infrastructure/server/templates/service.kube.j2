@@ -12,6 +12,9 @@ Network={{ stack.network }}.network
 {% if (repository + '/config/production/' + item.1.module + '.yaml') is file %}
 ConfigMap={{ root }}/config/production/{{ item.1.module }}.yaml
 {% endif %}
+{% for port in ports[item.1.name] | default([]) %}
+PublishPort={{ port }}
+{% endfor %}
 ExitCodePropagation=all
 
 [Service]

@@ -1,4 +1,4 @@
-# LibreChat: the only service open to people, on port 3080. Its conversations are in MongoDB, its search in Meilisearch,
+# LibreChat: the service people use, on port 3080 of its pod; config/<environment>/ports.json says who reaches it. Its conversations are in MongoDB, its search in Meilisearch,
 # its files in rag_api; librechat.yaml and what changes with the environment come from config/<environment>/agent-runtime.yaml.
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -19,9 +19,6 @@ spec:
     - name: librechat
       # The official image of the release that upstream/ holds, until we build our own.
       image: ghcr.io/librechat-ai/librechat@sha256:4a3967a47031c1fdba8302a6a341be7671101e40b617f7934ba25aac69fcea2b # v0.8.9
-      ports:
-        - containerPort: 3080
-          hostPort: 3080
       envFrom:
         - configMapRef:
             name: librechat
