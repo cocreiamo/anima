@@ -1,0 +1,21 @@
+# Which licence each file has, in the form of the REUSE specification. The texts are in LICENSES/.
+version = 1
+
+[[annotations]]
+path = "**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Cocreiamo di Bilotta Francesco"
+SPDX-License-Identifier = "LicenseRef-Cocreiamo"
+
+# Copied by Copybara (copy.bara.sky): the authors keep their copyright and their licence.
+[[annotations]]
+path = "modules/agentic-memory/adapters/cognee/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2024 Topoteretes UG (haftungsbeschränkt), and the authors named in each file"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "modules/agent-runtime/adapters/librechat/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 LibreChat, and the authors named in each file"
+SPDX-License-Identifier = "MIT"

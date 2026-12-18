@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#MISE description="Copy the code of another repository here, at the version copy.bara.sky pins: mise run copybara <workflow>"
+#USAGE arg "<workflow>" help="A workflow of copy.bara.sky"
+#USAGE arg "[args]..." help="More arguments for Copybara, such as --init-history the first time" var=#true
+# Copybara (https://github.com/google/copybara) has no installer: the task fetches its release once and checks it.
+set -euo pipefail
+version=20261214
+sha256=422baf6aa14bfe1196e3ba6d66a01c9a0f4f9e9a7a2fd6b2027f46cee9e10b9a
+jar="${XDG_CACHE_HOME:-$HOME/.cache}/copybara/copybara-$version.jar"
+if [ ! -f "$jar" ]; then
+  mkdir -p "$(dirname "$jar")"
+  curl -fsSL -o "$jar.part" "https://github.com/google/copybara/releases/download/v$version/copybara_deploy.jar"
+  echo "$sha256  $jar.part" | sha256sum --check --quiet
+  mv "$jar.part" "$jar"
+fi
+cd "$MISE_PROJECT_ROOT"
+exec java -jar "$jar" migrate copy.bara.sky "$usage_workflow" ${usage_args:-}
