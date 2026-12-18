@@ -9,7 +9,7 @@ SPDX-License-Identifier = "LicenseRef-Cocreiamo"
 
 # Copied by Copybara (copy.bara.sky): the authors keep their copyright and their licence.
 [[annotations]]
-path = "modules/agentic-memory/adapters/cognee/**"
+path = "modules/agentic-memory/adapters/cognee/upstream/**"
 precedence = "override"
 SPDX-FileCopyrightText = "2024 Topoteretes UG (haftungsbeschränkt), and the authors named in each file"
 SPDX-License-Identifier = "Apache-2.0"

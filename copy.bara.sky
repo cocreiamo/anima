@@ -22,5 +22,5 @@ def copy(name, url, ref, path):
         ],
     )
 
-copy("cognee", "https://github.com/topoteretes/cognee.git", "v1.6.16", "modules/agentic-memory/adapters/cognee")
+copy("cognee", "https://github.com/topoteretes/cognee.git", "v1.6.16", "modules/agentic-memory/adapters/cognee/upstream")
 copy("librechat", "https://github.com/danny-avila/LibreChat.git", "v0.8.9", "modules/agent-runtime/adapters/librechat")
