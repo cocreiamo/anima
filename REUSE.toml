@@ -19,3 +19,9 @@ path = "modules/agent-runtime/adapters/librechat/upstream/**"
 precedence = "override"
 SPDX-FileCopyrightText = "2026 LibreChat, and the authors named in each file"
 SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "modules/agent-runtime/adapters/librechat/rag-api/upstream/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2024 Danny Avila, and the authors named in each file"
+SPDX-License-Identifier = "MIT"
