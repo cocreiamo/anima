@@ -1,9 +1,21 @@
+# What is not here is inherited: https://github.com/cocreiamo/platform/blob/main/project/README.md
 min_version = "2026.12.5"
+include = [
+  "git::https://github.com/cocreiamo/platform.git//project/mise.toml?ref=7edf8f9ba85343fce5fa115653d95bbd790b3c64", # cocreiamo/platform#45, until v0.14.4
+]
 
-[tools]
-java = "temurin-25.0.5+8.0.LTS"
-uv = "0.13.15"
+[settings]
+experimental = true
+
+[task_config]
+includes = [
+  "mise-tasks",
+  "git::https://github.com/cocreiamo/platform.git//project/tasks?ref=7edf8f9ba85343fce5fa115653d95bbd790b3c64", # cocreiamo/platform#45, until v0.14.4
+]
 
 [tasks."check:licences"]
 description = "Every file has a licence, as the REUSE specification asks"
 run = "uvx reuse@6.3.0 lint"
+
+[tools]
+uv = "0.13.15"

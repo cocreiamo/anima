@@ -1,0 +1,14 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  verify:
+    permissions:
+      contents: read
+      id-token: write
+    uses: cocreiamo/platform/.github/workflows/verify-project.yml@7edf8f9ba85343fce5fa115653d95bbd790b3c64 # cocreiamo/platform#45, until v0.14.4
