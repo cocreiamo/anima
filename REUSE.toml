@@ -15,7 +15,7 @@ SPDX-FileCopyrightText = "2024 Topoteretes UG (haftungsbeschränkt), and the aut
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = "modules/agent-runtime/adapters/librechat/**"
+path = "modules/agent-runtime/adapters/librechat/upstream/**"
 precedence = "override"
 SPDX-FileCopyrightText = "2026 LibreChat, and the authors named in each file"
 SPDX-License-Identifier = "MIT"
