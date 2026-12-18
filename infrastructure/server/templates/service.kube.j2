@@ -1,0 +1,22 @@
+# {{ item.1.name }}, of {{ item.1.module }}: written by infrastructure/server/playbook.yaml.
+[Unit]
+Description=anima: {{ item.1.name }}
+{% if item.0 %}
+After={{ item.0.name }}.service
+Wants={{ item.0.name }}.service
+{% endif %}
+
+[Kube]
+Yaml={{ root }}/{{ item.1.file }}
+Network={{ stack.network }}.network
+{% if (repository + '/config/production/' + item.1.module + '.yaml') is file %}
+ConfigMap={{ root }}/config/production/{{ item.1.module }}.yaml
+{% endif %}
+ExitCodePropagation=all
+
+[Service]
+# The first start downloads its images.
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target
