@@ -1,0 +1,69 @@
+# Every database of the modules, created by a job that can run again and again: it creates what is missing, sets the
+# password of each user from the Secret of its module (so a new password is a new secret and a new run), and never drops
+# anything. Removing a line leaves the database where it is: dropping one is done by hand.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-databases
+data:
+  # database  module          extensions   (its password: the key database-password of the Secret of the same name)
+  databases: |
+    cognee    agentic-memory  vector
+    rag_api   agent-runtime   vector
+  provision.sh: |
+    set -eu
+    export PGHOST=postgres PGUSER=postgres PGPASSWORD="$(cat /run/secrets/postgres/password)"
+    until pg_isready -q; do sleep 1; done
+    while read -r database module extensions; do
+      password="$(cat "/run/secrets/$database/password")"
+      psql -v ON_ERROR_STOP=1 -q -v database="$database" -v password="$password" <<'SQL'
+    SELECT format('CREATE ROLE %I LOGIN', :'database') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'database') \gexec
+    ALTER ROLE :"database" WITH LOGIN PASSWORD :'password';
+    SELECT format('CREATE DATABASE %I OWNER %I', :'database', :'database') WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'database') \gexec
+    REVOKE ALL ON DATABASE :"database" FROM PUBLIC;
+    SQL
+      for extension in $(echo "$extensions" | tr ',' ' '); do
+        psql -v ON_ERROR_STOP=1 -q -d "$database" -c "CREATE EXTENSION IF NOT EXISTS \"$extension\""
+      done
+      echo "$database, of $module: ready"
+    done < /etc/postgres-databases/databases
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: postgres-databases
+spec:
+  restartPolicy: OnFailure
+  containers:
+    - name: provision
+      image: docker.io/pgvector/pgvector@sha256:137f044b0efe3d57f39b972b9b53641b1f2045b99d879e298bbf514a25787dcf # 0.8.1-pg17-trixie
+      command: [sh, /etc/postgres-databases/provision.sh]
+      volumeMounts:
+        - name: config
+          mountPath: /etc/postgres-databases
+          readOnly: true
+        - name: postgres
+          mountPath: /run/secrets/postgres
+          readOnly: true
+        - name: cognee
+          mountPath: /run/secrets/cognee
+          readOnly: true
+        - name: rag-api
+          mountPath: /run/secrets/rag_api
+          readOnly: true
+  volumes:
+    - name: config
+      configMap:
+        name: postgres-databases
+    - name: postgres
+      secret:
+        secretName: postgres
+    # Of each Secret, only the password of its database.
+    - name: cognee
+      secret:
+        secretName: cognee
+        items: [{ key: database-password, path: password }]
+    - name: rag-api
+      secret:
+        secretName: rag-api
+        items: [{ key: database-password, path: password }]

@@ -1,0 +1,38 @@
+# The one Postgres that the modules share, with pgvector. Each module has its own database and user, which
+# databases.yaml creates; only Postgres and that job know the superuser.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: postgres
+spec:
+  containers:
+    - name: postgres
+      image: docker.io/pgvector/pgvector@sha256:137f044b0efe3d57f39b972b9b53641b1f2045b99d879e298bbf514a25787dcf # 0.8.1-pg17-trixie
+      env:
+        - name: POSTGRES_PASSWORD_FILE
+          value: /run/secrets/postgres/password
+        - name: PGDATA
+          value: /var/lib/postgresql/data/pgdata
+      volumeMounts:
+        - name: data
+          mountPath: /var/lib/postgresql/data
+        - name: secret
+          mountPath: /run/secrets/postgres
+          readOnly: true
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: postgres-data
+    - name: secret
+      secret:
+        secretName: postgres

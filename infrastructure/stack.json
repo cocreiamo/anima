@@ -1,0 +1,12 @@
+{
+  "network": "anima",
+  "services": [
+    { "name": "postgres", "module": "postgres", "file": "infrastructure/postgres/postgres.yaml" },
+    { "name": "postgres-databases", "module": "postgres", "file": "infrastructure/postgres/databases.yaml", "job": true },
+    { "name": "cognee", "module": "agentic-memory", "file": "modules/agentic-memory/adapters/cognee/cognee.yaml" },
+    { "name": "mongodb", "module": "agent-runtime", "file": "modules/agent-runtime/adapters/librechat/mongodb.yaml" },
+    { "name": "meilisearch", "module": "agent-runtime", "file": "modules/agent-runtime/adapters/librechat/meilisearch.yaml" },
+    { "name": "rag-api", "module": "agent-runtime", "file": "modules/agent-runtime/adapters/librechat/rag-api.yaml" },
+    { "name": "librechat", "module": "agent-runtime", "file": "modules/agent-runtime/adapters/librechat/librechat.yaml" }
+  ]
+}

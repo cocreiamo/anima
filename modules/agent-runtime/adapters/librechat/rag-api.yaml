@@ -1,0 +1,26 @@
+# rag_api: the files that LibreChat's agents read, split and embedded into the database rag_api of the shared Postgres.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: rag-api
+spec:
+  containers:
+    - name: rag-api
+      # The official image of the release that rag-api/upstream/ holds, until we build our own.
+      image: ghcr.io/danny-avila/librechat-rag-api-dev-lite@sha256:d26428698ca3cf06e51b9d35fabe3742def3d01fb1a7b0f101589053cf31b141 # v0.9.2
+      envFrom:
+        - configMapRef:
+            name: rag-api
+      env:
+        - { name: RAG_HOST, value: 0.0.0.0 }
+        - { name: RAG_PORT, value: "8000" }
+        - { name: DB_HOST, value: postgres }
+        - { name: DB_PORT, value: "5432" }
+        - { name: POSTGRES_DB, value: rag_api }
+        - { name: POSTGRES_USER, value: rag_api }
+        - name: POSTGRES_PASSWORD
+          valueFrom: { secretKeyRef: { name: rag-api, key: database-password } }
+        - name: JWT_SECRET
+          valueFrom: { secretKeyRef: { name: rag-api, key: jwt-secret } }
+        - name: RAG_OPENAI_API_KEY
+          valueFrom: { secretKeyRef: { name: rag-api, key: openai-api-key } }

@@ -1,0 +1,73 @@
+# MongoDB for LibreChat, kept light: a replica set of one member, so that it has transactions (LibreChat's Slack channels
+# and stored responses need them), with authentication. Its users come from the Secret mongodb.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mongodb-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mongodb
+spec:
+  containers:
+    - name: mongodb
+      image: docker.io/library/mongo@sha256:098862b1339f031900ca66cf8fef799e616d6324fa41b9a263f2ec899552c1ef # 8.0.20
+      # mongod wants its key file readable by itself alone: a copy in memory, owned by mongodb.
+      command: [sh, -c]
+      args:
+        - >-
+          install -m 0400 -o mongodb -g mongodb /run/secrets/mongodb/keyfile /dev/shm/keyfile &&
+          exec gosu mongodb mongod --replSet rs0 --bind_ip_all --auth --keyFile /dev/shm/keyfile
+          --wiredTigerCacheSizeGB 0.25 --oplogSize 1024
+      volumeMounts:
+        - name: data
+          mountPath: /data/db
+        - name: secret
+          mountPath: /run/secrets/mongodb
+          readOnly: true
+    # Starts the replica set and creates the users the first time, then checks them at every start. Before any user
+    # exists, MongoDB lets in only who connects from its own pod.
+    - name: users
+      image: docker.io/library/mongo@sha256:098862b1339f031900ca66cf8fef799e616d6324fa41b9a263f2ec899552c1ef # 8.0.20
+      command: [sh, -c]
+      args:
+        - |
+          set -eu
+          export ROOT_PASSWORD="$(cat /run/secrets/mongodb/root-password)" LIBRECHAT_PASSWORD="$(cat /run/secrets/mongodb/librechat-password)"
+          until mongosh --quiet --eval 'db.adminCommand({ ping: 1 })' >/dev/null 2>&1; do sleep 1; done
+          mongosh --quiet --eval '
+            const admin = db.getSiblingDB("admin");
+            const primary = () => { for (let i = 0; i < 60 && !db.hello().isWritablePrimary; i++) sleep(1000); };
+            let root = false;
+            try { root = admin.auth("root", process.env.ROOT_PASSWORD).ok === 1; } catch (e) {}
+            if (!root) {
+              try { rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "mongodb:27017" }] }); } catch (e) {}
+              primary();
+              admin.createUser({ user: "root", pwd: process.env.ROOT_PASSWORD, roles: ["root"] });
+              admin.auth("root", process.env.ROOT_PASSWORD);
+            }
+            primary();
+            const librechat = db.getSiblingDB("LibreChat");
+            const roles = ["readWrite", "dbAdmin"];
+            if (librechat.getUser("librechat")) librechat.updateUser("librechat", { pwd: process.env.LIBRECHAT_PASSWORD, roles });
+            else librechat.createUser({ user: "librechat", pwd: process.env.LIBRECHAT_PASSWORD, roles });
+            print("mongodb: replica set and users ready");
+          '
+          exec sleep infinity
+      volumeMounts:
+        - name: secret
+          mountPath: /run/secrets/mongodb
+          readOnly: true
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: mongodb-data
+    - name: secret
+      secret:
+        secretName: mongodb
