@@ -11,4 +11,4 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: cocreiamo/platform/.github/workflows/verify-project.yml@7edf8f9ba85343fce5fa115653d95bbd790b3c64 # cocreiamo/platform#45, until v0.14.4
+    uses: cocreiamo/platform/.github/workflows/verify-project.yml@6a9d2312de1bf7deb29453055efb7f9e593c37a0 # v0.14.5
