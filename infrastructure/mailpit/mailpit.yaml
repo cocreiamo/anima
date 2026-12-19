@@ -1,0 +1,27 @@
+# Mailpit: the mail of this computer. It takes every message that the stack sends (SMTP on mailpit:1025) and sends
+# none on: you read them in its interface, on port 8025.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mailpit
+spec:
+  containers:
+    - name: mailpit
+      image: docker.io/axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721 # v1.35.1
+      env:
+        - { name: MP_DISABLE_VERSION_CHECK, value: "true" }
+      ports:
+        - containerPort: 1025
+        - containerPort: 8025
+      # Only the startup and liveness probes run under Podman; the readiness probe is there for Kubernetes.
+      startupProbe:
+        exec: { command: [/mailpit, readyz] }
+        periodSeconds: 2
+        failureThreshold: 30
+      readinessProbe:
+        exec: { command: [/mailpit, readyz] }
+        periodSeconds: 5
+      livenessProbe:
+        exec: { command: [/mailpit, readyz] }
+        periodSeconds: 10
+        failureThreshold: 6

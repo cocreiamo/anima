@@ -1,0 +1,12 @@
+# The object storage that the modules share: SeaweedFS, with a bucket for each adapter that declares one.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - object-storage.yaml
+configMapGenerator:
+  - name: object-storage-scripts
+    files: [identities.sh, buckets.sh]
+  # Empty here: each adapter merges its bucket into it (see modules/*/adapters/*/kustomization.yaml).
+  - name: object-storage-buckets
+generatorOptions:
+  disableNameSuffixHash: true

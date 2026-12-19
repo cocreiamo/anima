@@ -1,0 +1,77 @@
+# What runs on this computer: the infrastructure, the adapters of each module, and what changes here. mise run dev
+# renders it with kustomize and starts every pod at once; each waits by itself for what it needs.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../infrastructure/postgres
+  - ../../infrastructure/object-storage
+  - ../../infrastructure/backup
+  # Only here: the S3 outside the server, simulated, and the mail that goes nowhere.
+  - ../../infrastructure/offsite
+  - ../../infrastructure/mailpit
+  # The configuration of each module here: what is not secret. The secrets are in secrets/<module>.sops.yaml.
+  - agentic-memory.yaml
+  - agent-runtime.yaml
+  - durable-execution.yaml
+  - backup.yaml
+components:
+  - ../../modules/agentic-memory/adapters/cognee
+  - ../../modules/agentic-memory/adapters/text-embeddings-inference
+  - ../../modules/agent-runtime/adapters/librechat
+  - ../../modules/durable-execution/adapters/temporal
+generatorOptions:
+  disableNameSuffixHash: true
+# What is reached from outside the stack, for you alone, on 127.0.0.1: LibreChat, cognee, Temporal's interface, the
+# interface of the object storage, and Mailpit's.
+# Every other service is reached only by name, inside the network of the stack.
+patches:
+  - target: { kind: Pod, name: librechat }
+    patch: |
+      apiVersion: v1
+      kind: Pod
+      metadata: { name: librechat }
+      spec:
+        containers:
+          - name: librechat
+            ports:
+              - { containerPort: 3080, hostPort: 3080, hostIP: 127.0.0.1 }
+  - target: { kind: Pod, name: cognee }
+    patch: |
+      apiVersion: v1
+      kind: Pod
+      metadata: { name: cognee }
+      spec:
+        containers:
+          - name: cognee
+            ports:
+              - { containerPort: 8000, hostPort: 8000, hostIP: 127.0.0.1 }
+  - target: { kind: Pod, name: temporal-ui }
+    patch: |
+      apiVersion: v1
+      kind: Pod
+      metadata: { name: temporal-ui }
+      spec:
+        containers:
+          - name: ui
+            ports:
+              - { containerPort: 8080, hostPort: 8080, hostIP: 127.0.0.1 }
+  - target: { kind: Pod, name: object-storage }
+    patch: |
+      apiVersion: v1
+      kind: Pod
+      metadata: { name: object-storage }
+      spec:
+        containers:
+          - name: seaweedfs
+            ports:
+              - { containerPort: 8888, hostPort: 8888, hostIP: 127.0.0.1 }
+  - target: { kind: Pod, name: mailpit }
+    patch: |
+      apiVersion: v1
+      kind: Pod
+      metadata: { name: mailpit }
+      spec:
+        containers:
+          - name: mailpit
+            ports:
+              - { containerPort: 8025, hostPort: 8025, hostIP: 127.0.0.1 }

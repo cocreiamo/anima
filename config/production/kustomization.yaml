@@ -1,0 +1,44 @@
+# What runs in production: the infrastructure, Caddy, the adapters of each module, and what changes there. The playbook
+# of infrastructure/server renders it with kustomize; every pod starts at once and waits by itself for what it needs.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../infrastructure/postgres
+  - ../../infrastructure/object-storage
+  - ../../infrastructure/backup
+  - ../../infrastructure/caddy
+  # The configuration of each module here: what is not secret. The secrets are in secrets/<module>.sops.yaml.
+  - agentic-memory.yaml
+  - agent-runtime.yaml
+  - durable-execution.yaml
+  - backup.yaml
+  - caddy.yaml
+components:
+  - ../../modules/agentic-memory/adapters/cognee
+  - ../../modules/agentic-memory/adapters/text-embeddings-inference
+  - ../../modules/agent-runtime/adapters/librechat
+  - ../../modules/durable-execution/adapters/temporal
+generatorOptions:
+  disableNameSuffixHash: true
+# Only Caddy is reached from outside, on 80 and 443; the firewall lets in SSH, HTTP and HTTPS alone.
+patches:
+  - target: { kind: Pod, name: caddy }
+    patch: |
+      apiVersion: v1
+      kind: Pod
+      metadata: { name: caddy }
+      spec:
+        containers:
+          - name: caddy
+            ports:
+              - { containerPort: 80, hostPort: 80 }
+  - target: { kind: Pod, name: caddy }
+    patch: |
+      apiVersion: v1
+      kind: Pod
+      metadata: { name: caddy }
+      spec:
+        containers:
+          - name: caddy
+            ports:
+              - { containerPort: 443, hostPort: 443 }

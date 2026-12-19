@@ -6,10 +6,17 @@ metadata:
 data:
   ENV: production
   LOG_LEVEL: WARNING
-  # cognee refuses an address of a reserved domain, such as .local.
-  DEFAULT_USER_EMAIL: founder@example.com
-  LLM_PROVIDER: openai
-  LLM_MODEL: openai/gpt-6-luna
-  EMBEDDING_PROVIDER: openai
-  EMBEDDING_MODEL: openai/text-embedding-3-large
-  EMBEDDING_DIMENSIONS: "3072"
+  # The administrator of cognee. Its address names no one: example.com, since cognee refuses a reserved domain such
+  # as .local or .test.
+  DEFAULT_USER_EMAIL: admin@example.com
+  # Claude Haiku extracts the knowledge graph.
+  LLM_PROVIDER: anthropic
+  LLM_MODEL: anthropic/claude-haiku-5-5
+  # The embeddings of the module, offline (adapters/text-embeddings-inference). It asks for no key: without one,
+  # cognee would send it the key of Claude.
+  EMBEDDING_PROVIDER: openai_compatible
+  EMBEDDING_ENDPOINT: http://embeddings/v1
+  EMBEDDING_MODEL: intfloat/multilingual-e5-small
+  EMBEDDING_DIMENSIONS: "384"
+  EMBEDDING_MAX_COMPLETION_TOKENS: "512"
+  EMBEDDING_API_KEY: none

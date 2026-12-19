@@ -1,0 +1,6 @@
+# The adapter text-embeddings-inference of agentic-memory: the embeddings that cognee and rag_api share. It is a
+# Component: an environment (config/<environment>/kustomization.yaml) adds it.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - embeddings.yaml

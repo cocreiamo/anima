@@ -1,0 +1,12 @@
+# When {{ item.name }} runs: written by infrastructure/server/playbook.yaml, from the annotation of its Pod.
+[Unit]
+Description=anima: {{ item.name }}, {{ item.schedule }}
+
+[Timer]
+OnCalendar={{ item.schedule }}
+# A run missed while the server was off happens when it starts again.
+Persistent=true
+RandomizedDelaySec=15m
+
+[Install]
+WantedBy=timers.target

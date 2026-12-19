@@ -1,0 +1,46 @@
+# The adapter cognee of agentic-memory: its pod, and what it needs from the infrastructure. It is a Component: an
+# environment (config/<environment>/kustomization.yaml) adds it, and with it its database.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - cognee.yaml
+# Its database in the shared Postgres: the database cognee, owned by the user cognee, with pgvector; its files in the
+# bucket cognee of the object storage, with the keys in the Secret cognee.
+configMapGenerator:
+  - name: postgres-databases
+    behavior: merge
+    literals:
+      - cognee=cognee vector
+  - name: object-storage-buckets
+    behavior: merge
+    literals:
+      - cognee=cognee
+patches:
+  # The job that creates it reads the password of the owner from the Secret cognee.
+  - target: { kind: Pod, name: postgres-databases }
+    patch: |
+      apiVersion: v1
+      kind: Pod
+      metadata: { name: postgres-databases }
+      spec:
+        containers:
+          - name: provision
+            volumeMounts:
+              - { name: cognee, mountPath: /run/secrets/cognee, readOnly: true }
+        volumes:
+          - name: cognee
+            secret: { secretName: cognee, items: [{ key: database-password, path: password }] }
+  # SeaweedFS gives the keys in the Secret cognee to the bucket alone.
+  - target: { kind: Pod, name: object-storage }
+    patch: |
+      apiVersion: v1
+      kind: Pod
+      metadata: { name: object-storage }
+      spec:
+        initContainers:
+          - name: identities
+            volumeMounts:
+              - { name: cognee, mountPath: /run/secrets/cognee, readOnly: true }
+        volumes:
+          - name: cognee
+            secret: { secretName: cognee, items: [{ key: storage-access-key, path: storage-access-key }, { key: storage-secret-key, path: storage-secret-key }] }

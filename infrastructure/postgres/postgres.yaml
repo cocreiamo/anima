@@ -1,5 +1,5 @@
-# The one Postgres that the modules share, with pgvector. Each module has its own database and user, which
-# databases.yaml creates; only Postgres and that job know the superuser.
+# The one Postgres that the modules share, with pgvector. Each adapter declares its own database and user,
+# which databases.yaml creates; only Postgres and that job know the superuser.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -23,6 +23,21 @@ spec:
           value: /run/secrets/postgres/password
         - name: PGDATA
           value: /var/lib/postgresql/data/pgdata
+      ports:
+        - containerPort: 5432
+      # Ready when it answers; restarted when it stops answering. Only the liveness probe runs under Podman: the startup
+      # and readiness probes are there for Kubernetes.
+      startupProbe:
+        exec: { command: [pg_isready, -q, -U, postgres] }
+        periodSeconds: 2
+        failureThreshold: 60
+      readinessProbe:
+        exec: { command: [pg_isready, -q, -U, postgres] }
+        periodSeconds: 5
+      livenessProbe:
+        exec: { command: [pg_isready, -q, -U, postgres] }
+        periodSeconds: 10
+        failureThreshold: 6
       volumeMounts:
         - name: data
           mountPath: /var/lib/postgresql/data

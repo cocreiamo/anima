@@ -1,0 +1,74 @@
+# The object storage of anima: SeaweedFS, one process with its master, volume, filer and S3 API. The adapters keep
+# their files here, each in its own bucket, through the S3 API on http://object-storage:8333; its interface (the
+# filer) is on port 8888. Each adapter declares its bucket and its keys (kustomization.yaml); the backup reads them all.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: object-storage-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: object-storage
+spec:
+  initContainers:
+    - name: identities
+      image: docker.io/chrislusf/seaweedfs@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168 # 4.58
+      command: [sh, /usr/local/share/object-storage/identities.sh]
+      volumeMounts:
+        - { name: scripts, mountPath: /usr/local/share/object-storage, readOnly: true }
+        - { name: buckets, mountPath: /etc/object-storage/buckets, readOnly: true }
+        - { name: object-storage-identities, mountPath: /run/s3 }
+        - { name: backup, mountPath: /run/secrets/backup, readOnly: true }
+      # Each adapter that declares a bucket adds here its Secret, at /run/secrets/<Secret>.
+  containers:
+    - name: seaweedfs
+      image: docker.io/chrislusf/seaweedfs@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168 # 4.58
+      args: [server, -dir=/data, -ip=127.0.0.1, -ip.bind=0.0.0.0, -master.volumeSizeLimitMB=1024, -volume.max=0, -filer, -s3, -s3.port=8333, -s3.config=/run/s3/identities.json]
+      ports:
+        - containerPort: 8333
+        - containerPort: 8888
+      # Only the startup and liveness probes run under Podman; the readiness probe is there for Kubernetes.
+      startupProbe:
+        exec: { command: [wget, -q, -O, /dev/null, "http://127.0.0.1:8333/healthz"] }
+        periodSeconds: 2
+        failureThreshold: 60
+      readinessProbe:
+        exec: { command: [wget, -q, -O, /dev/null, "http://127.0.0.1:8333/healthz"] }
+        periodSeconds: 5
+      livenessProbe:
+        exec: { command: [wget, -q, -O, /dev/null, "http://127.0.0.1:8333/healthz"] }
+        periodSeconds: 10
+        failureThreshold: 6
+      volumeMounts:
+        - { name: data, mountPath: /data }
+        - { name: object-storage-identities, mountPath: /run/s3, readOnly: true }
+    - name: buckets
+      image: docker.io/chrislusf/seaweedfs@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168 # 4.58
+      command: [sh, /usr/local/share/object-storage/buckets.sh]
+      volumeMounts:
+        - { name: scripts, mountPath: /usr/local/share/object-storage, readOnly: true }
+        - { name: buckets, mountPath: /etc/object-storage/buckets, readOnly: true }
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: object-storage-data
+    - name: scripts
+      configMap:
+        name: object-storage-scripts
+    - name: buckets
+      configMap:
+        name: object-storage-buckets
+    # The identities with their keys, written at every start of the Pod. Not in memory: Podman empties a volume in memory
+    # when a container restarts, and the init containers do not run again then. A name of
+    # its own: Podman shares the volume of an emptyDir with every Pod that names one the same (lib/stack.ts checks it).
+    - name: object-storage-identities
+      emptyDir: {}
+    - name: backup
+      secret:
+        secretName: backup

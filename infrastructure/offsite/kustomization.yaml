@@ -1,0 +1,5 @@
+# An S3 outside the server, simulated: only for an environment without a real one.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - offsite.yaml

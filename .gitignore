@@ -4,3 +4,6 @@ node_modules/
 # Secrets are in git only encrypted: anything else in a secrets folder stays out.
 config/*/secrets/*
 !config/*/secrets/*.sops.yaml
+
+# What mise run render writes for the server.
+/.build/

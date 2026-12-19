@@ -1,0 +1,13 @@
+# The one Postgres that the modules share, and the job that creates the databases the adapters declare.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - postgres.yaml
+  - databases.yaml
+configMapGenerator:
+  - name: postgres-provision
+    files: [provision.sh]
+  # Empty here: each adapter merges its databases into it (see modules/*/adapters/*/kustomization.yaml).
+  - name: postgres-databases
+generatorOptions:
+  disableNameSuffixHash: true
