@@ -22,6 +22,20 @@ spec:
         - { name: MEILI_NO_ANALYTICS, value: "true" }
         - name: MEILI_MASTER_KEY
           valueFrom: { secretKeyRef: { name: meilisearch, key: master-key } }
+      ports:
+        - containerPort: 7700
+      # Only the startup and liveness probes run under Podman; the readiness probe is there for Kubernetes.
+      startupProbe:
+        httpGet: { path: /health, port: 7700 }
+        periodSeconds: 2
+        failureThreshold: 60
+      readinessProbe:
+        httpGet: { path: /health, port: 7700 }
+        periodSeconds: 5
+      livenessProbe:
+        httpGet: { path: /health, port: 7700 }
+        periodSeconds: 10
+        failureThreshold: 6
       volumeMounts:
         - name: data
           mountPath: /meili_data

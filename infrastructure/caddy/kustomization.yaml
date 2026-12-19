@@ -1,0 +1,5 @@
+# Caddy, the only way in to production: an environment adds it where it is wanted.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - caddy.yaml

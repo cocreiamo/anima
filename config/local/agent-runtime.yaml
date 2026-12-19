@@ -12,6 +12,14 @@ data:
   NO_INDEX: "true"
   # One LibreChat, without Redis: its scheduled tasks may run, since no other replica could run them twice.
   SCHEDULES_SINGLE_PROCESS: "true"
+  # Claude Sonnet for conversation, and the agents built on it; no other provider.
+  ENDPOINTS: anthropic,agents
+  ANTHROPIC_MODELS: claude-sonnet-5-5
+  # Its mail goes to Mailpit, and no further: http://127.0.0.1:8025
+  EMAIL_HOST: mailpit
+  EMAIL_PORT: "1025"
+  EMAIL_FROM: anima@example.com
+  EMAIL_FROM_NAME: anima
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -22,11 +30,18 @@ data:
     # https://www.librechat.ai/docs/configuration/librechat_yaml
     version: 1.3.19
     cache: true
+    # Its files in its bucket of the object storage.
+    fileStrategy: s3
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: rag-api
 data:
+  # The embeddings of agentic-memory, offline (modules/agentic-memory/adapters/text-embeddings-inference), through
+  # its OpenAI API as cognee does: the lite image has no client of Hugging Face. No key: the server asks for none.
   EMBEDDINGS_PROVIDER: openai
-  EMBEDDINGS_MODEL: text-embedding-3-small
+  RAG_OPENAI_BASEURL: http://embeddings/v1
+  RAG_OPENAI_API_KEY: none
+  EMBEDDINGS_MODEL: intfloat/multilingual-e5-small
+  RAG_CHECK_EMBEDDING_CTX_LENGTH: "false"

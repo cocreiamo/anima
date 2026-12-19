@@ -1,0 +1,14 @@
+# The backup of production: to Cloudflare R2, outside the provider of the server. Write the endpoint of the account
+# (https://<account>.r2.cloudflarestorage.com) here; the keys of an R2 API token that may write the bucket alone go in
+# secrets/backup.sops.yaml (offsite: access-key, secret-key).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backup
+data:
+  OFFSITE_ENDPOINT: https://account.r2.invalid
+  OFFSITE_REGION: auto
+  OFFSITE_BUCKET: anima-backup
+  # The snapshots of the databases that restic keeps: about a year. A changed or deleted file stays a year in history.
+  KEEP: --keep-daily 7 --keep-weekly 4 --keep-monthly 12
+  HISTORY_DAYS: "365"

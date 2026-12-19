@@ -4,6 +4,18 @@ kind: Pod
 metadata:
   name: rag-api
 spec:
+  # It starts when its database exists and lets its user in (the job of infrastructure/postgres creates it), and
+  # when the embeddings of agentic-memory answer.
+  initContainers:
+    - name: database
+      image: docker.io/pgvector/pgvector@sha256:137f044b0efe3d57f39b972b9b53641b1f2045b99d879e298bbf514a25787dcf # 0.8.1-pg17-trixie
+      command: [sh, -c, 'until psql -h postgres -U rag_api -d rag_api -qtAc "SELECT 1" >/dev/null 2>&1; do sleep 2; done']
+      env:
+        - name: PGPASSWORD
+          valueFrom: { secretKeyRef: { name: rag-api, key: database-password } }
+    - name: embeddings
+      image: ghcr.io/danny-avila/librechat-rag-api-dev-lite@sha256:d26428698ca3cf06e51b9d35fabe3742def3d01fb1a7b0f101589053cf31b141 # v0.9.2
+      command: [python, -c, "import time, urllib.request\nwhile True:\n    try:\n        urllib.request.urlopen('http://embeddings/health', timeout=3); break\n    except Exception:\n        time.sleep(2)"]
   containers:
     - name: rag-api
       # The official image of the release that rag-api/upstream/ holds, until we build our own.
@@ -22,5 +34,17 @@ spec:
           valueFrom: { secretKeyRef: { name: rag-api, key: database-password } }
         - name: JWT_SECRET
           valueFrom: { secretKeyRef: { name: rag-api, key: jwt-secret } }
-        - name: RAG_OPENAI_API_KEY
-          valueFrom: { secretKeyRef: { name: rag-api, key: openai-api-key } }
+      ports:
+        - containerPort: 8000
+      # Only the startup and liveness probes run under Podman; the readiness probe is there for Kubernetes.
+      startupProbe:
+        exec: { command: [python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"] }
+        periodSeconds: 2
+        failureThreshold: 60
+      readinessProbe:
+        exec: { command: [python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"] }
+        periodSeconds: 5
+      livenessProbe:
+        exec: { command: [python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"] }
+        periodSeconds: 10
+        failureThreshold: 6

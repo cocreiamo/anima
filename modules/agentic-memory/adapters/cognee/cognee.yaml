@@ -16,6 +16,18 @@ kind: Pod
 metadata:
   name: cognee
 spec:
+  # It starts when its database exists and lets its user in (the job of infrastructure/postgres creates it), and
+  # when the embeddings of agentic-memory answer.
+  initContainers:
+    - name: database
+      image: docker.io/pgvector/pgvector@sha256:137f044b0efe3d57f39b972b9b53641b1f2045b99d879e298bbf514a25787dcf # 0.8.1-pg17-trixie
+      command: [sh, -c, 'until psql -h postgres -U cognee -d cognee -qtAc "SELECT 1" >/dev/null 2>&1; do sleep 2; done']
+      env:
+        - name: PGPASSWORD
+          valueFrom: { secretKeyRef: { name: cognee, key: database-password } }
+    - name: embeddings
+      image: docker.io/cognee/cognee@sha256:33952ffc5a948e95dd7a514064fc1f0155d8e142dac7a310ee0a05e2530d78f8 # 1.6.16
+      command: [python, -c, "import time, urllib.request\nwhile True:\n    try:\n        urllib.request.urlopen('http://embeddings/health', timeout=3); break\n    except Exception:\n        time.sleep(2)"]
   containers:
     - name: cognee
       # The official image of the release that upstream/ holds, until we build our own.
@@ -25,7 +37,10 @@ spec:
             name: cognee
       env:
         - { name: SYSTEM_ROOT_DIRECTORY, value: /cognee-storage/system }
-        - { name: DATA_ROOT_DIRECTORY, value: /cognee-storage/data }
+        # The files it is given, in its bucket; its own databases (the graph) stay on its volume.
+        - { name: STORAGE_BACKEND, value: s3 }
+        - { name: STORAGE_BUCKET_NAME, value: cognee }
+        - { name: DATA_ROOT_DIRECTORY, value: "s3://cognee/data" }
         - { name: DB_PROVIDER, value: postgres }
         - { name: DB_HOST, value: postgres }
         - { name: DB_PORT, value: "5432" }
@@ -47,6 +62,31 @@ spec:
           valueFrom: { secretKeyRef: { name: cognee, key: llm-api-key } }
         - name: DEFAULT_USER_PASSWORD
           valueFrom: { secretKeyRef: { name: cognee, key: default-user-password } }
+        # Its bucket of the object storage, and its keys.
+        - { name: AWS_ENDPOINT_URL, value: "http://object-storage:8333" }
+        - { name: AWS_REGION, value: us-east-1 }
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom: { secretKeyRef: { name: cognee, key: storage-access-key } }
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom: { secretKeyRef: { name: cognee, key: storage-secret-key } }
+      ports:
+        - containerPort: 8000
+      # Its migrations and its first start take a while; then it answers on /health. Only the liveness probe runs under
+      # Podman: the startup and readiness probes are there for Kubernetes.
+      startupProbe:
+        exec: { command: [python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"] }
+        periodSeconds: 5
+        failureThreshold: 60
+      readinessProbe:
+        exec: { command: [python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"] }
+        periodSeconds: 10
+      # Alive is answering at all: /health says 503 too when a service it uses is down, and restarting cognee then
+      # does not help.
+      livenessProbe:
+        exec: { command: [python, -c, "import urllib.request, urllib.error\ntry: urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=10)\nexcept urllib.error.HTTPError: pass"] }
+        initialDelaySeconds: 120
+        periodSeconds: 30
+        failureThreshold: 3
       volumeMounts:
         - name: data
           mountPath: /cognee-storage

@@ -1,0 +1,59 @@
+# Cloudflare R2, simulated on this computer: what the backup writes to, through the same S3 API, as it writes to R2 in
+# production. Another SeaweedFS, with one key (the Secret offsite) and one bucket, anima-backup.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: offsite-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: offsite
+spec:
+  initContainers:
+    - name: identity
+      image: docker.io/chrislusf/seaweedfs@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168 # 4.58
+      command: [sh, -euc, 'printf "{\"identities\":[{\"name\":\"backup\",\"credentials\":[{\"accessKey\":\"%s\",\"secretKey\":\"%s\"}],\"actions\":[\"Admin\",\"Read\",\"Write\",\"List\",\"Tagging\"]}]}" "$(cat /run/secrets/offsite/access-key)" "$(cat /run/secrets/offsite/secret-key)" > /run/s3/identities.json']
+      volumeMounts:
+        - { name: offsite-identities, mountPath: /run/s3 }
+        - { name: offsite, mountPath: /run/secrets/offsite, readOnly: true }
+  containers:
+    - name: seaweedfs
+      image: docker.io/chrislusf/seaweedfs@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168 # 4.58
+      args: [server, -dir=/data, -ip=127.0.0.1, -ip.bind=0.0.0.0, -master.volumeSizeLimitMB=1024, -volume.max=0, -filer, -s3, -s3.port=8333, -s3.config=/run/s3/identities.json]
+      ports:
+        - containerPort: 8333
+      # Only the startup and liveness probes run under Podman; the readiness probe is there for Kubernetes.
+      startupProbe:
+        exec: { command: [wget, -q, -O, /dev/null, "http://127.0.0.1:8333/healthz"] }
+        periodSeconds: 2
+        failureThreshold: 60
+      readinessProbe:
+        exec: { command: [wget, -q, -O, /dev/null, "http://127.0.0.1:8333/healthz"] }
+        periodSeconds: 5
+      livenessProbe:
+        exec: { command: [wget, -q, -O, /dev/null, "http://127.0.0.1:8333/healthz"] }
+        periodSeconds: 10
+        failureThreshold: 6
+      volumeMounts:
+        - { name: data, mountPath: /data }
+        - { name: offsite-identities, mountPath: /run/s3, readOnly: true }
+    - name: bucket
+      image: docker.io/chrislusf/seaweedfs@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168 # 4.58
+      command: [sh, -uc, 'trap "exit 0" INT TERM; until echo "s3.bucket.list" | weed shell -master=localhost:9333 -filer=localhost:8888 2>/dev/null | grep -qw anima-backup || echo "s3.bucket.create -name anima-backup" | weed shell -master=localhost:9333 -filer=localhost:8888 >/dev/null 2>&1; do sleep 2; done; echo "anima-backup: ready"; sleep infinity & wait']
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: offsite-data
+    # Not in memory: Podman empties a volume in memory when a container restarts, and the init containers do not run
+    # again then. A name of its own: Podman shares the volume of an emptyDir with every Pod that names one the same
+    # (lib/stack.ts checks it).
+    - name: offsite-identities
+      emptyDir: {}
+    - name: offsite
+      secret: { secretName: offsite }

@@ -27,6 +27,14 @@ kind: Pod
 metadata:
   name: librechat
 spec:
+  # It starts when MongoDB lets its user in: the replica set is up and the users container of mongodb has created it.
+  initContainers:
+    - name: mongodb
+      image: docker.io/library/mongo@sha256:098862b1339f031900ca66cf8fef799e616d6324fa41b9a263f2ec899552c1ef # 8.0.20
+      command: [sh, -c, 'until mongosh "$MONGO_URI" --quiet --eval "db.runCommand({ ping: 1 })" >/dev/null 2>&1; do sleep 2; done']
+      env:
+        - name: MONGO_URI
+          valueFrom: { secretKeyRef: { name: librechat, key: mongo-uri } }
   containers:
     - name: librechat
       # The official image of the release that upstream/ holds, until we build our own.
@@ -40,6 +48,8 @@ spec:
         - { name: CONFIG_PATH, value: /etc/librechat/librechat.yaml }
         - { name: MEILI_HOST, value: "http://meilisearch:7700" }
         - { name: RAG_API_URL, value: "http://rag-api:8000" }
+        - { name: AWS_BUCKET_NAME, value: librechat }
+        - { name: AWS_FORCE_PATH_STYLE, value: "true" }
         - name: MONGO_URI
           valueFrom: { secretKeyRef: { name: librechat, key: mongo-uri } }
         - name: CREDS_KEY
@@ -52,10 +62,29 @@ spec:
           valueFrom: { secretKeyRef: { name: librechat, key: jwt-refresh-secret } }
         - name: MEILI_MASTER_KEY
           valueFrom: { secretKeyRef: { name: librechat, key: meili-master-key } }
-        - name: OPENAI_API_KEY
-          valueFrom: { secretKeyRef: { name: librechat, key: openai-api-key } }
         - name: ANTHROPIC_API_KEY
           valueFrom: { secretKeyRef: { name: librechat, key: anthropic-api-key } }
+        # Its bucket of the object storage, and its keys.
+        - { name: AWS_ENDPOINT_URL, value: "http://object-storage:8333" }
+        - { name: AWS_REGION, value: us-east-1 }
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom: { secretKeyRef: { name: librechat, key: storage-access-key } }
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom: { secretKeyRef: { name: librechat, key: storage-secret-key } }
+      ports:
+        - containerPort: 3080
+      # Only the startup and liveness probes run under Podman; the readiness probe is there for Kubernetes.
+      startupProbe:
+        exec: { command: [node, -e, "fetch('http://127.0.0.1:3080/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"] }
+        periodSeconds: 2
+        failureThreshold: 90
+      readinessProbe:
+        exec: { command: [node, -e, "fetch('http://127.0.0.1:3080/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"] }
+        periodSeconds: 5
+      livenessProbe:
+        exec: { command: [node, -e, "fetch('http://127.0.0.1:3080/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"] }
+        periodSeconds: 10
+        failureThreshold: 6
       volumeMounts:
         - name: config
           mountPath: /etc/librechat

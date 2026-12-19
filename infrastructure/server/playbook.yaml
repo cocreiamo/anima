@@ -1,5 +1,6 @@
-# Brings a Fedora server to run anima as mise run dev runs it in the devcontainer: the same YAML, the same order
-# (infrastructure/stack.json), the same Secrets; only config/production/ differs. Run it with: mise run server
+# Brings a Fedora server to run anima as mise run dev runs it in the devcontainer: the same Pods, which kustomize
+# renders from config/production (mise run render), the same Secrets; only config/production/ differs. Every Pod has
+# its own Quadlet unit, with no order between them: each waits by itself for what it needs. Run it with: mise run server
 # It can run again and again: it changes only what differs.
 - name: Anima on a Fedora server
   hosts: anima
@@ -7,13 +8,19 @@
     user: anima
     home: /home/anima
     root: /home/anima/anima
-    stack_file: "{{ lookup('ansible.builtin.file', playbook_dir + '/../stack.json') | from_json }}"
-    # The services of production: all, but those that name other environments.
-    services: "{{ stack_file.services | rejectattr('environments', 'defined') | list + (stack_file.services | selectattr('environments', 'defined') | selectattr('environments', 'contains', 'production') | list) }}"
-    stack: "{{ stack_file | combine({'services': stack_file.services | select('in', services) | list}) }}"
-    ports: "{{ lookup('ansible.builtin.file', playbook_dir + '/../../config/production/ports.json') | from_json }}"
+    network: anima
     repository: "{{ playbook_dir }}/../.."
+    pods: "{{ lookup('ansible.builtin.file', build + '/pods.json') | from_json }}"
+    build: "{{ playbook_dir }}/../../.build/production"
     sops_image: ghcr.io/getsops/sops@sha256:857f5a151ac0b2bfc55c1e4e5581d66fb8e268e4d106b38e74191f3bac9d58ea # v3.13.3
+  pre_tasks:
+    - name: The Pods of production, rendered here by kustomize
+      ansible.builtin.command:
+        cmd: mise run render --environment production
+        chdir: "{{ repository }}"
+      delegate_to: localhost
+      run_once: true
+      changed_when: false
   tasks:
     - name: The address of the server is in config/production/inventory.yaml
       ansible.builtin.assert:
@@ -105,24 +112,23 @@
         path: "{{ root }}/{{ item }}"
         state: directory
         mode: "0700"
-      loop: "{{ ['config/production/secrets', '.config/containers/systemd'] + (stack.services | map(attribute='file') | map('dirname') | unique | list) }}"
+      loop: [config/production/secrets, pods, ../.config/containers/systemd, ../.config/systemd/user]
 
-    - name: The YAML of each service
+    - name: The YAML of each Pod, with the ConfigMaps and claims it names
       become: true
       become_user: "{{ user }}"
       ansible.builtin.copy:
-        src: "{{ repository }}/{{ item.file }}"
-        dest: "{{ root }}/{{ item.file }}"
+        src: "{{ build }}/pods/"
+        dest: "{{ root }}/pods/"
         mode: "0600"
-      loop: "{{ stack.services }}"
       notify: Restart the stack
 
-    - name: The configuration and the encrypted secrets of production
+    - name: The encrypted secrets of production
       become: true
       become_user: "{{ user }}"
       ansible.builtin.copy:
-        src: "{{ repository }}/config/production/"
-        dest: "{{ root }}/config/production/"
+        src: "{{ repository }}/config/production/secrets/"
+        dest: "{{ root }}/config/production/secrets/"
         mode: "0600"
       notify: Restart the stack
 
@@ -130,23 +136,54 @@
       become: true
       become_user: "{{ user }}"
       ansible.builtin.copy:
-        dest: "{{ home }}/.config/containers/systemd/{{ stack.network }}.network"
+        dest: "{{ home }}/.config/containers/systemd/{{ network }}.network"
         content: |
           [Network]
-          NetworkName={{ stack.network }}
+          NetworkName={{ network }}
         mode: "0600"
       notify: Restart the stack
 
-    - name: A Quadlet unit for each service, in the order of the stack
+    - name: A Quadlet unit for each Pod
       become: true
       become_user: "{{ user }}"
       ansible.builtin.template:
-        src: templates/service.kube.j2
-        dest: "{{ home }}/.config/containers/systemd/{{ item.1.name }}.kube"
+        src: templates/pod.kube.j2
+        dest: "{{ home }}/.config/containers/systemd/{{ item.name }}.kube"
         mode: "0600"
-      loop: "{{ stack.services | zip([None] + stack.services[:-1]) | map('reverse') | list }}"
+      loop: "{{ pods }}"
       loop_control:
-        label: "{{ item.1.name }}"
+        label: "{{ item.name }}"
+      notify: Restart the stack
+
+    - name: A timer for each Pod that runs on a schedule
+      become: true
+      become_user: "{{ user }}"
+      ansible.builtin.template:
+        src: templates/pod.timer.j2
+        dest: "{{ home }}/.config/systemd/user/{{ item.name }}.timer"
+        mode: "0600"
+      loop: "{{ pods | selectattr('schedule', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+      notify: Restart the stack
+
+    - name: No unit of a Pod that production no longer has
+      become: true
+      become_user: "{{ user }}"
+      ansible.builtin.find:
+        paths: "{{ home }}/.config/containers/systemd"
+        patterns: "*.kube"
+      register: units
+
+    - name: Its unit removed
+      become: true
+      become_user: "{{ user }}"
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ units.files | rejectattr('path', 'in', pods | map(attribute='name') | map('regex_replace', '^(.*)$', home + '/.config/containers/systemd/\\1.kube') | list) }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
       notify: Restart the stack
 
     - name: The secrets, decrypted on the server with its own key, as a Kubernetes Secret per service
@@ -196,7 +233,22 @@
         daemon_reload: true
       listen: Restart the stack
 
-    - name: Every service starts again, in the order of the stack
+    - name: The timers run
+      become: true
+      become_user: "{{ user }}"
+      environment:
+        XDG_RUNTIME_DIR: /run/user/{{ uid.stdout }}
+      ansible.builtin.systemd_service:
+        scope: user
+        name: "{{ item.name }}.timer"
+        enabled: true
+        state: started
+      loop: "{{ pods | selectattr('schedule', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+      listen: Restart the stack
+
+    - name: Every Pod starts again, all at once, but those on a schedule
       become: true
       become_user: "{{ user }}"
       environment:
@@ -205,5 +257,7 @@
         scope: user
         name: "{{ item.name }}.service"
         state: restarted
-      loop: "{{ stack.services }}"
+      loop: "{{ pods | rejectattr('schedule', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
       listen: Restart the stack

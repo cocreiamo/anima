@@ -1,0 +1,18 @@
+# {{ item.name }}{% if item.job %}, a job{% endif %}{% if item.schedule is defined %} that {{ item.name }}.timer starts{% endif %}: written by infrastructure/server/playbook.yaml, from what mise run render wrote.
+[Unit]
+Description=anima: {{ item.name }}
+
+[Kube]
+Yaml={{ root }}/pods/{{ item.name }}.yaml
+Network={{ network }}.network
+# The unit ends as its containers end: a job that fails is a unit that failed.
+ExitCodePropagation=all
+
+[Service]
+# The first start downloads its images.
+TimeoutStartSec=900
+
+{% if item.schedule is not defined %}
+[Install]
+WantedBy=default.target
+{% endif %}

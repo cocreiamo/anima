@@ -1,0 +1,29 @@
+# The adapter temporal of durable-execution: the server and its interface, and what they need from the infrastructure.
+# It is a Component: an environment (config/<environment>/kustomization.yaml) adds it.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - temporal.yaml
+  - temporal-ui.yaml
+# Its history and its visibility in the shared Postgres: two databases, both owned by the user temporal.
+configMapGenerator:
+  - name: postgres-databases
+    behavior: merge
+    literals:
+      - temporal=temporal -
+      - temporal_visibility=temporal -
+patches:
+  # The job that creates them reads the password of the owner from the Secret temporal.
+  - target: { kind: Pod, name: postgres-databases }
+    patch: |
+      apiVersion: v1
+      kind: Pod
+      metadata: { name: postgres-databases }
+      spec:
+        containers:
+          - name: provision
+            volumeMounts:
+              - { name: temporal, mountPath: /run/secrets/temporal, readOnly: true }
+        volumes:
+          - name: temporal
+            secret: { secretName: temporal, items: [{ key: database-password, path: password }] }

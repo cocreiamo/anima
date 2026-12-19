@@ -25,6 +25,20 @@ spec:
           install -m 0400 -o mongodb -g mongodb /run/secrets/mongodb/keyfile /dev/shm/keyfile &&
           exec gosu mongodb mongod --replSet rs0 --bind_ip_all --auth --keyFile /dev/shm/keyfile
           --wiredTigerCacheSizeGB 0.25 --oplogSize 1024
+      ports:
+        - containerPort: 27017
+      # Only the startup and liveness probes run under Podman; the readiness probe is there for Kubernetes.
+      startupProbe:
+        exec: { command: [mongosh, --quiet, --eval, "db.adminCommand({ ping: 1 })"] }
+        periodSeconds: 2
+        failureThreshold: 60
+      readinessProbe:
+        exec: { command: [mongosh, --quiet, --eval, "db.adminCommand({ ping: 1 })"] }
+        periodSeconds: 5
+      livenessProbe:
+        exec: { command: [mongosh, --quiet, --eval, "db.adminCommand({ ping: 1 })"] }
+        periodSeconds: 10
+        failureThreshold: 6
       volumeMounts:
         - name: data
           mountPath: /data/db

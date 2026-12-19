@@ -1,0 +1,73 @@
+# The backup of anima, to an S3 outside the server (the ConfigMap backup says where; the Secret offsite holds its
+# keys). A job: mise run backup runs it, a systemd timer runs it on the server. Each step is an init container, in
+# order, writing into /backup; any that fails stops the backup. Then restic stores /backup, encrypted with the key in
+# the Secret backup and deduplicated, as a new snapshot; the files of the buckets go as they are, to their own folder.
+# Then it forgets what the environment no longer keeps (KEEP and HISTORY_DAYS in the ConfigMap backup). The same job, the
+# same S3 API, everywhere: in production Cloudflare R2, on this computer a SeaweedFS that stands in for it.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: backup
+  annotations:
+    # Not started with the stack: it runs when its time comes.
+    anima.cocreiamo.dev/schedule: daily
+spec:
+  restartPolicy: Never
+  initContainers:
+    - name: postgres
+      image: docker.io/pgvector/pgvector@sha256:137f044b0efe3d57f39b972b9b53641b1f2045b99d879e298bbf514a25787dcf # 0.8.1-pg17-trixie
+      command: [sh, -euc, 'PGPASSWORD="$(cat /run/secrets/postgres/password)" pg_dumpall -h postgres -U postgres --clean --if-exists > /backup/postgres.sql; echo "postgres: $(wc -c < /backup/postgres.sql) bytes"']
+      volumeMounts:
+        - { name: backup-dumps, mountPath: /backup }
+        - { name: postgres, mountPath: /run/secrets/postgres, readOnly: true }
+    # Each adapter with data elsewhere adds here the step that dumps it into /backup.
+    - name: objects
+      image: docker.io/rclone/rclone@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134 # 1.76.1
+      # Every bucket, mirrored to objects/current; what changes or goes away is kept in objects/history/<time>.
+      command: [sh, -euc, 'rclone sync --checksum source: "offsite:$OFFSITE_BUCKET/objects/current" --backup-dir "offsite:$OFFSITE_BUCKET/objects/history/$(date -u +%Y%m%dT%H%M%SZ)" --stats-one-line -v; rclone delete --min-age "${HISTORY_DAYS}d" --rmdirs "offsite:$OFFSITE_BUCKET/objects/history"']
+      envFrom:
+        - configMapRef: { name: backup }
+      env:
+        - { name: RCLONE_CONFIG_SOURCE_TYPE, value: s3 }
+        - { name: RCLONE_CONFIG_SOURCE_PROVIDER, value: SeaweedFS }
+        - { name: RCLONE_CONFIG_SOURCE_ENDPOINT, value: "http://object-storage:8333" }
+        - name: RCLONE_CONFIG_SOURCE_ACCESS_KEY_ID
+          valueFrom: { secretKeyRef: { name: backup, key: storage-access-key } }
+        - name: RCLONE_CONFIG_SOURCE_SECRET_ACCESS_KEY
+          valueFrom: { secretKeyRef: { name: backup, key: storage-secret-key } }
+        - { name: RCLONE_CONFIG_OFFSITE_TYPE, value: s3 }
+        - { name: RCLONE_CONFIG_OFFSITE_PROVIDER, value: Other }
+        - name: RCLONE_CONFIG_OFFSITE_REGION
+          valueFrom: { configMapKeyRef: { name: backup, key: OFFSITE_REGION } }
+        - name: RCLONE_CONFIG_OFFSITE_ENDPOINT
+          valueFrom: { configMapKeyRef: { name: backup, key: OFFSITE_ENDPOINT } }
+        - name: RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID
+          valueFrom: { secretKeyRef: { name: offsite, key: access-key } }
+        - name: RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY
+          valueFrom: { secretKeyRef: { name: offsite, key: secret-key } }
+  containers:
+    - name: restic
+      image: docker.io/restic/restic@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a # 0.20.0
+      command: [sh, -euc, 'export RESTIC_REPOSITORY="s3:$OFFSITE_ENDPOINT/$OFFSITE_BUCKET/restic"; restic cat config >/dev/null 2>&1 || restic init; restic backup --host anima --tag databases /backup; restic forget --host anima --prune $KEEP; restic snapshots']
+      envFrom:
+        - configMapRef: { name: backup }
+      env:
+        - name: AWS_DEFAULT_REGION
+          valueFrom: { configMapKeyRef: { name: backup, key: OFFSITE_REGION } }
+        - { name: RESTIC_PASSWORD_FILE, value: /run/secrets/backup/restic-password }
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom: { secretKeyRef: { name: offsite, key: access-key } }
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom: { secretKeyRef: { name: offsite, key: secret-key } }
+      volumeMounts:
+        - { name: backup-dumps, mountPath: /backup, readOnly: true }
+        - { name: backup-secret, mountPath: /run/secrets/backup, readOnly: true }
+  volumes:
+    # What the steps dump, for this run only. Podman names the volume of an emptyDir after it, and shares it with every
+    # Pod that uses the same name: each emptyDir has a name of its own (lib/stack.ts checks it).
+    - name: backup-dumps
+      emptyDir: {}
+    - name: postgres
+      secret: { secretName: postgres }
+    - name: backup-secret
+      secret: { secretName: backup }

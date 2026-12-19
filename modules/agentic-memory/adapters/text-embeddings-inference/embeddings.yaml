@@ -1,0 +1,48 @@
+# The embeddings of anima, offline: Hugging Face's Text Embeddings Inference on the CPU, with one small multilingual
+# model. cognee (this module) and rag_api (agent-runtime) both reach it on http://embeddings, with the OpenAI API
+# (/v1/embeddings) or its own (/embed). It downloads the model into its volume the first time, then needs no network.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: embeddings-models
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: embeddings
+spec:
+  containers:
+    - name: embeddings
+      image: ghcr.io/huggingface/text-embeddings-inference@sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f # cpu-1.10.1
+      # intfloat/multilingual-e5-small (MIT, 118M parameters, 384 dimensions, Italian among its languages), at a fixed
+      # revision: a new one is a choice, since every vector already stored was made by this one.
+      args: [--model-id, intfloat/multilingual-e5-small, --revision, 614241f622f53c4eeff9890bdc4f31cfecc418b3, --port, "80", --json-output]
+      env:
+        - { name: HF_HUB_DISABLE_TELEMETRY, value: "1" }
+      ports:
+        - containerPort: 80
+      # The first start downloads the model. Only the startup and liveness probes run under Podman; the readiness probe
+      # is there for Kubernetes.
+      startupProbe:
+        httpGet: { path: /health, port: 80 }
+        periodSeconds: 5
+        failureThreshold: 120
+      readinessProbe:
+        httpGet: { path: /health, port: 80 }
+        periodSeconds: 5
+      livenessProbe:
+        httpGet: { path: /health, port: 80 }
+        periodSeconds: 10
+        failureThreshold: 6
+      volumeMounts:
+        - name: models
+          mountPath: /data
+  volumes:
+    - name: models
+      persistentVolumeClaim:
+        claimName: embeddings-models

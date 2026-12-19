@@ -1,0 +1,13 @@
+# The backup on this computer: to infrastructure/offsite, a SeaweedFS that stands in for Cloudflare R2, as production
+# writes to R2. Its keys are in secrets/backup.sops.yaml. It keeps little: what a test needs.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backup
+data:
+  OFFSITE_ENDPOINT: http://offsite:8333
+  OFFSITE_REGION: auto
+  OFFSITE_BUCKET: anima-backup
+  # The snapshots of the databases that restic keeps, and how many days a changed or deleted file stays in history.
+  KEEP: --keep-last 3
+  HISTORY_DAYS: "1"

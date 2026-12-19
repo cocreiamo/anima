@@ -1,0 +1,66 @@
+# The adapter librechat of agent-runtime: LibreChat, its MongoDB, Meilisearch and rag_api, and what they need from the
+# infrastructure. It is a Component: an environment (config/<environment>/kustomization.yaml) adds it.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - mongodb.yaml
+  - meilisearch.yaml
+  - rag-api.yaml
+  - librechat.yaml
+# rag_api's database in the shared Postgres: rag_api, owned by the user rag_api, with pgvector; LibreChat's files in the
+# bucket librechat of the object storage, with the keys in the Secret librechat.
+configMapGenerator:
+  - name: postgres-databases
+    behavior: merge
+    literals:
+      - rag_api=rag_api vector
+  - name: object-storage-buckets
+    behavior: merge
+    literals:
+      - librechat=librechat
+patches:
+  # The job that creates it reads the password of the owner from the Secret rag-api.
+  - target: { kind: Pod, name: postgres-databases }
+    patch: |
+      apiVersion: v1
+      kind: Pod
+      metadata: { name: postgres-databases }
+      spec:
+        containers:
+          - name: provision
+            volumeMounts:
+              - { name: rag-api, mountPath: /run/secrets/rag_api, readOnly: true }
+        volumes:
+          - name: rag-api
+            secret: { secretName: rag-api, items: [{ key: database-password, path: password }] }
+  # SeaweedFS gives the keys in the Secret librechat to the bucket alone.
+  - target: { kind: Pod, name: object-storage }
+    patch: |
+      apiVersion: v1
+      kind: Pod
+      metadata: { name: object-storage }
+      spec:
+        initContainers:
+          - name: identities
+            volumeMounts:
+              - { name: librechat, mountPath: /run/secrets/librechat, readOnly: true }
+        volumes:
+          - name: librechat
+            secret: { secretName: librechat, items: [{ key: storage-access-key, path: storage-access-key }, { key: storage-secret-key, path: storage-secret-key }] }
+  # The backup dumps MongoDB too, as root.
+  - target: { kind: Pod, name: backup }
+    patch: |
+      apiVersion: v1
+      kind: Pod
+      metadata: { name: backup }
+      spec:
+        initContainers:
+          - name: mongodb
+            image: docker.io/library/mongo@sha256:098862b1339f031900ca66cf8fef799e616d6324fa41b9a263f2ec899552c1ef # 8.0.20
+            command: [sh, -euc, 'mongodump --host mongodb --username root --password "$(cat /run/secrets/mongodb/root-password)" --authenticationDatabase admin --quiet --gzip --archive=/backup/mongodb.archive.gz; echo "mongodb: $(wc -c < /backup/mongodb.archive.gz) bytes"']
+            volumeMounts:
+              - { name: backup-dumps, mountPath: /backup }
+              - { name: mongodb, mountPath: /run/secrets/mongodb, readOnly: true }
+        volumes:
+          - name: mongodb
+            secret: { secretName: mongodb, items: [{ key: root-password, path: root-password }] }

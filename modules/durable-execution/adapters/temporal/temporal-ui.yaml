@@ -12,3 +12,17 @@ spec:
       env:
         - { name: TEMPORAL_ADDRESS, value: temporal:7233 }
         - { name: TEMPORAL_DISABLE_NEWS_FETCH, value: "true" }
+      ports:
+        - containerPort: 8080
+      # Only the startup and liveness probes run under Podman; the readiness probe is there for Kubernetes.
+      startupProbe:
+        exec: { command: [wget, -q, -O, /dev/null, "http://127.0.0.1:8080/"] }
+        periodSeconds: 2
+        failureThreshold: 60
+      readinessProbe:
+        exec: { command: [wget, -q, -O, /dev/null, "http://127.0.0.1:8080/"] }
+        periodSeconds: 5
+      livenessProbe:
+        exec: { command: [wget, -q, -O, /dev/null, "http://127.0.0.1:8080/"] }
+        periodSeconds: 10
+        failureThreshold: 6

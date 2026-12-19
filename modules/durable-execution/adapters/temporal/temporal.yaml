@@ -1,7 +1,7 @@
 # Temporal: its history in the database temporal of the shared Postgres, its visibility in temporal_visibility, both
-# owned by the user temporal. Before the server starts, the schema container brings both databases to the schema of
-# this release (it can run again and again: it applies only what is missing); beside it, the namespace container
-# creates the namespace default once the server answers. Clients reach it on temporal:7233.
+# owned by the user temporal (kustomization.yaml declares them). Before the server starts, the schema container waits
+# for them and brings them to the schema of this release (it applies only what is missing); beside it, the namespace
+# container creates the namespace default once the server answers. Clients reach it on temporal:7233.
 apiVersion: v1
 kind: Pod
 metadata:
@@ -17,7 +17,8 @@ spec:
         - |
           for database in temporal:temporal temporal_visibility:visibility; do
             set -- --plugin postgres12 --endpoint postgres --port 5432 --user temporal --password "$POSTGRES_PWD" --db "${database%%:*}"
-            temporal-sql-tool "$@" setup-schema --version 0.0
+            # Until the job of infrastructure/postgres has created the database and its user.
+            until temporal-sql-tool "$@" setup-schema --version 0.0 >/dev/null 2>&1; do sleep 2; done
             temporal-sql-tool "$@" update-schema --schema-name "postgresql/v12/${database#*:}"
           done
       env:
@@ -49,6 +50,21 @@ spec:
         # Every address of the pod, so that the namespace container reaches it on localhost and the others by name.
         - { name: BIND_ON_IP, value: 0.0.0.0 }
         - { name: DYNAMIC_CONFIG_FILE_PATH, value: /etc/temporal/dynamicconfig/dynamicconfig.yaml }
+      ports:
+        - containerPort: 7233
+      # Up when its frontend takes connections. Its image has no client: busybox's nc checks the port. Only the startup
+      # and liveness probes run under Podman; the readiness probe is there for Kubernetes.
+      startupProbe:
+        exec: { command: [nc, -z, 127.0.0.1, "7233"] }
+        periodSeconds: 2
+        failureThreshold: 90
+      readinessProbe:
+        exec: { command: [nc, -z, 127.0.0.1, "7233"] }
+        periodSeconds: 5
+      livenessProbe:
+        exec: { command: [nc, -z, 127.0.0.1, "7233"] }
+        periodSeconds: 10
+        failureThreshold: 6
       volumeMounts:
         - name: dynamicconfig
           mountPath: /etc/temporal/dynamicconfig
