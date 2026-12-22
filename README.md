@@ -1,6 +1,6 @@
-# <name>
+# Anima
 
-<What it is, in one sentence.>
+What Anima will be is not decided yet. This repository holds only what every repository of ours starts with, and waits.
 
 This repository was made from [cocreiamo/template](https://github.com/cocreiamo/template). What is not here is
 inherited from the platform: `mise run setup` prepares a fresh clone, `mise run ci` runs what a pull request runs
