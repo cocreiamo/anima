@@ -1,0 +1,15 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  verify:
+    permissions:
+      contents: read
+      id-token: write
+      security-events: write # CodeQL, from the platform version that brings it
+    uses: cocreiamo/platform/.github/workflows/verify-project.yml@96ed429ed4eb96e33d9779c40f21bd87bfe20065 # v0.14.3

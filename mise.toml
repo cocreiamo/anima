@@ -1,0 +1,21 @@
+# What is not here is inherited: https://github.com/cocreiamo/platform/blob/main/project/README.md
+min_version = "2026.12.5"
+include = [
+  "git::https://github.com/cocreiamo/platform.git//project/mise.toml?ref=96ed429ed4eb96e33d9779c40f21bd87bfe20065", # v0.14.3
+]
+
+[settings]
+experimental = true
+
+[task_config]
+includes = [
+  "mise-tasks",
+  "git::https://github.com/cocreiamo/platform.git//project/tasks?ref=96ed429ed4eb96e33d9779c40f21bd87bfe20065", # v0.14.3
+]
+
+[tasks."check:licences"]
+description = "Every file has a licence, as the REUSE specification asks"
+run = "uvx reuse@6.3.0 lint"
+
+[tools]
+uv = "0.13.15"
