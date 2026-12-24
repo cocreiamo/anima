@@ -8,7 +8,7 @@ lockfile_platforms = ["linux-x64", "macos-arm64"]
 [task_config]
 includes = [
   "mise-tasks",
-  "git::https://github.com/cocreiamo/platform.git//inherited/tasks?ref=2fec860f790321c2430b6d0213a0442bf511b293", # v5.0.0
+  "git::https://github.com/cocreiamo/platform.git//inherited/tasks?ref=6fd8c97eb158ee266752ec7ec95c2d4f215ed684", # v5.0.1
 ]
 
 [tasks."check:licences"]
